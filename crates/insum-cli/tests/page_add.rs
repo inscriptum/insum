@@ -363,13 +363,15 @@ fn response_budget_truncates_ids_and_diagnostics_but_keeps_the_full_write() {
         let mut command = fixture.add();
         command
             .args(["--input", "-"])
-            .env("UM_MAX_OUTPUT_BYTES", "1024")
+            // Leave room for the response envelope and first diagnostic,
+            // whose serialized path/message sizes vary across platforms.
+            .env("UM_MAX_OUTPUT_BYTES", "2048")
             .write_stdin(doc.to_string());
         if dry_run {
             command.arg("--dry-run");
         }
         let output = command.output().unwrap();
-        assert!(output.stdout.len() <= 1024, "{} bytes", output.stdout.len());
+        assert!(output.stdout.len() <= 2048, "{} bytes", output.stdout.len());
         let result = response(output);
         assert_eq!(result["truncated"], true);
         assert_eq!(result["complete"], false);
