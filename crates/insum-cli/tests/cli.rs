@@ -6,6 +6,8 @@ use serde_json::Value;
 #[cfg(unix)]
 use serde_json::json;
 #[cfg(unix)]
+use std::io::Write;
+#[cfg(unix)]
 use std::process::Stdio;
 
 fn insum() -> Command {
@@ -117,13 +119,7 @@ fn closed_stdout_pipe_exits_with_sigpipe_status_without_panic_output() {
         std::fs::write(dir.path().join(format!("entry-{index:04}.txt")), b"").unwrap();
     }
 
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
-        .args(["ls", dir.path().to_str().unwrap()])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    drop(child.stdout.take());
+    let child = spawn_with_closed_pipe(&["ls", dir.path().to_str().unwrap()], true);
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(141));
     assert!(
@@ -134,13 +130,7 @@ fn closed_stdout_pipe_exits_with_sigpipe_status_without_panic_output() {
 
 #[cfg(unix)]
 fn assert_closed_stdout_exits_with_sigpipe(args: &[&str]) {
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    drop(child.stdout.take());
+    let child = spawn_with_closed_pipe(args, true);
     let output = child.wait_with_output().unwrap();
     assert_eq!(
         output.status.code(),
@@ -150,6 +140,27 @@ fn assert_closed_stdout_exits_with_sigpipe(args: &[&str]) {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+}
+
+/// Start the CLI only after the parent has closed one side of its output pipe.
+#[cfg(unix)]
+fn spawn_with_closed_pipe(args: &[&str], close_stdout: bool) -> std::process::Child {
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "IFS= read -r _; exec \"$@\"", "sh"])
+        .arg(assert_cmd::cargo::cargo_bin!("insum"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if close_stdout {
+        drop(child.stdout.take());
+    } else {
+        drop(child.stderr.take());
+    }
+    child.stdin.take().unwrap().write_all(b"\n").unwrap();
+    child
 }
 
 #[cfg(unix)]
@@ -191,13 +202,7 @@ fn closed_stdout_pipe_is_handled_for_clap_help() {
 #[cfg(unix)]
 #[test]
 fn closed_stderr_pipe_does_not_panic_while_reporting_cli_error() {
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
-        .arg("not-a-command")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    drop(child.stderr.take());
+    let child = spawn_with_closed_pipe(&["not-a-command"], false);
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(141));
 }
