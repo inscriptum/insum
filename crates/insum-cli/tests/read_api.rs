@@ -249,107 +249,129 @@ fn flatten_inline_text(node: &Value) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// №7 — pagination: whole blocks, cursor bound to note_rev
+// №7 — pagination: whole notes, cursor bound to note_rev
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pagination_resumes_and_detects_stale_revisions() {
-    let corpus = Corpus::new();
-    let file = corpus.path("regular.um");
+fn pagination_resumes_whole_notes_and_detects_stale_revisions() {
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("multi.um");
+    write_multi_note(&file);
+    let file_arg = file.to_string_lossy().into_owned();
+    let budget = "3500";
+    let mut cursor: Option<String> = None;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut first_cursor = None;
+    let mut pages = 0;
 
-    let first = run_json(&["tree", &file, "--max-bytes", "300"]);
-    let note = &first["notes"][0];
-    assert_eq!(
-        note["complete"],
-        Value::Bool(false),
-        "budget forces pagination"
-    );
-    assert!(note["next_cursor"].is_string());
-    let emitted: Vec<&str> = note["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|block| block["pointer"].as_str())
-        .collect();
-    assert!(!emitted.is_empty());
-
-    // resume from the cursor until the note is complete; each page emits
-    // whole blocks and the cursor advances by at least one block
-    let mut emitted: Vec<String> = note["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|block| block["pointer"].as_str().map(str::to_owned))
-        .collect();
-    // the FIRST page ends mid-note (budget 300 < note size) — a mid-note
-    // cursor for the rev-stale check below
-    let mid_note_cursor = note["next_cursor"].as_str().unwrap().to_owned();
-    let mut cursor = mid_note_cursor.clone();
-    let mut complete = false;
-    for _ in 0..50 {
-        let page = run_json(&["tree", &file, "--max-bytes", "300", "--cursor", &cursor]);
-        for page_note in page["notes"].as_array().unwrap() {
-            // pointers repeat across notes (/content/0 everywhere) — the
-            // dedup key is (note_id, pointer)
-            let nid = page_note["note_id"].as_str().unwrap_or("").to_owned();
-            for block in page_note["blocks"].as_array().unwrap() {
-                // Strict extraction — a broken entry must fail loudly
-                let pointer = block["pointer"]
-                    .as_str()
-                    .expect("block carries a pointer")
-                    .to_owned();
-                let key = format!("{nid}{pointer}");
-                assert!(!emitted.contains(&key), "pages never repeat a block");
-                emitted.push(key);
+    loop {
+        let mut args = vec!["tree", file_arg.as_str(), "--max-bytes", budget];
+        if let Some(token) = cursor.as_deref() {
+            args.extend(["--cursor", token]);
+        }
+        let page = run_json(&args);
+        pages += 1;
+        assert!(pages < 20, "pagination terminates");
+        for note in page["notes"].as_array().unwrap() {
+            assert_eq!(note["complete"], Value::Bool(true), "notes are atomic");
+            assert_eq!(note["blocks"].as_array().unwrap().len(), 8);
+            let id = note["note_id"].as_str().unwrap();
+            for block in note["blocks"].as_array().unwrap() {
+                let pointer = block["pointer"].as_str().unwrap();
+                assert!(seen.insert(format!("{id}{pointer}")), "no duplicate blocks");
             }
         }
-        let page_note = &page["notes"][0];
-        // termination = no next_cursor; note.complete describes the note
-        // itself (a boundary page ends with complete:true + a cursor to the
-        // next note — boundary-cursor semantics)
-        match page_note["next_cursor"].as_str() {
-            Some(next) => cursor = next.to_owned(),
-            None => {
-                complete = true;
-                break;
+        match page["next_cursor"].as_str() {
+            Some(token) => {
+                first_cursor.get_or_insert_with(|| token.to_owned());
+                cursor = Some(token.to_owned());
             }
+            None => break,
         }
     }
-    assert!(complete, "pagination terminates");
+    assert!(pages > 1, "budget paginates the notebook");
+    assert_eq!(seen.len(), 32, "all four notes' blocks are returned once");
 
-    // The note_rev branch specifically — rewrite the SAME path with
-    // the SAME note id but different content, so only note_rev diverges
-    let note_id = note["note_id"].as_str().unwrap().to_owned();
-    let notes = [fixtures::FixtureNote::plain_page(
-        &note_id,
-        "Changed content",
-        &[fixtures::paragraph(&[fixtures::text("Different body")])],
-    )];
-    fixtures::write_um(&std::path::PathBuf::from(corpus.path("regular.um")), &notes)
-        .expect("rewrite");
-    let output = insum()
+    let token = first_cursor.expect("boundary cursor");
+    let target = decode_cursor_json(&token)["ni"].as_u64().unwrap() as usize;
+    rewrite_one_note(&file, target);
+    let out = insum()
         .args([
             "tree",
-            &corpus.path("regular.um"),
+            file_arg.as_str(),
             "--max-bytes",
-            "300",
+            budget,
             "--cursor",
-            &mid_note_cursor,
+            &token,
         ])
         .output()
         .expect("insum runs");
-    assert_eq!(output.status.code(), Some(7), "CURSOR_STALE exits 7");
-    let error = stderr_json(&output);
+    assert_eq!(out.status.code(), Some(7));
+    let error = stderr_json(&out);
     assert_eq!(error["error"]["code"], "CURSOR_STALE");
     assert!(
         error["error"]["message"]
             .as_str()
             .unwrap()
-            .to_lowercase()
-            .contains("revision"),
-        "stale by revision, not by path: {}",
-        error["error"]["message"]
+            .contains("revision")
     );
+}
+
+#[test]
+fn oversized_single_note_fails_without_partial_output() {
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("large.note");
+    let blocks: Vec<Value> = (1..=40)
+        .map(|i| fixtures::paragraph(&[fixtures::text(&format!("large note block {i}"))]))
+        .collect();
+    let doc = fixtures::plain_doc(&blocks);
+    fixtures::write_legacy_note(&file, &doc).expect("large single note");
+    let out = insum()
+        .args([
+            "tree",
+            file.to_string_lossy().as_ref(),
+            "--max-bytes",
+            "900",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(5));
+    assert!(out.stdout.is_empty(), "no partial note is returned");
+    assert_eq!(stderr_json(&out)["error"]["code"], "LIMIT_EXCEEDED");
+}
+
+#[test]
+fn tree_budget_includes_empty_envelope_and_long_path() {
+    let dir = TempDir::new().expect("tempdir");
+    let empty = dir.path().join("empty.um");
+    fixtures::empty_container(&empty).expect("empty container");
+    let short = insum()
+        .args(["tree", empty.to_string_lossy().as_ref(), "--max-bytes", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(short.status.code(), Some(5));
+    assert!(short.stdout.is_empty());
+    assert_eq!(stderr_json(&short)["error"]["code"], "LIMIT_EXCEEDED");
+
+    let mut long_dir = dir.path().to_path_buf();
+    for _ in 0..16 {
+        long_dir.push("a-long-path-component-which-uses-bytes");
+    }
+    std::fs::create_dir_all(&long_dir).unwrap();
+    let long_path = long_dir.join("empty.um");
+    fixtures::empty_container(&long_path).expect("long-path empty container");
+    let out = insum()
+        .args([
+            "tree",
+            long_path.to_string_lossy().as_ref(),
+            "--max-bytes",
+            "500",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(5));
+    assert!(out.stdout.is_empty());
+    assert_eq!(stderr_json(&out)["error"]["code"], "LIMIT_EXCEEDED");
 }
 
 // ---------------------------------------------------------------------------
@@ -879,9 +901,11 @@ fn write_zip_with_duplicate(path: &Path) {
 /// a cursor issued with other --depth/--text-limit options is stale.
 #[test]
 fn cursor_rejects_changed_query_options() {
-    let corpus = Corpus::new();
-    let file = corpus.path("regular.um");
-    let first = run_json(&["tree", &file, "--max-bytes", "300"]);
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("multi.um");
+    write_multi_note(&file);
+    let file = file.to_string_lossy().into_owned();
+    let first = run_json(&["tree", &file, "--max-bytes", "3500"]);
     let cursor = first["notes"][0]["next_cursor"]
         .as_str()
         .unwrap()
@@ -892,7 +916,7 @@ fn cursor_rejects_changed_query_options() {
             "tree",
             &file,
             "--max-bytes",
-            "300",
+            "3500",
             "--depth",
             "2",
             "--cursor",
@@ -907,9 +931,11 @@ fn cursor_rejects_changed_query_options() {
 /// a cursor position past the document is stale, not an empty page.
 #[test]
 fn cursor_past_the_end_is_stale() {
-    let corpus = Corpus::new();
-    let file = corpus.path("regular.um");
-    let first = run_json(&["tree", &file, "--max-bytes", "300"]);
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("multi.um");
+    write_multi_note(&file);
+    let file = file.to_string_lossy().into_owned();
+    let first = run_json(&["tree", &file, "--max-bytes", "3500"]);
     let cursor = first["notes"][0]["next_cursor"]
         .as_str()
         .unwrap()
@@ -922,7 +948,7 @@ fn cursor_past_the_end_is_stale() {
     let tampered = base64url_encode(value.to_string().as_bytes());
 
     let output = insum()
-        .args(["tree", &file, "--max-bytes", "300", "--cursor", &tampered])
+        .args(["tree", &file, "--max-bytes", "3500", "--cursor", &tampered])
         .output()
         .expect("insum runs");
     assert_eq!(output.status.code(), Some(7));
@@ -1331,24 +1357,44 @@ fn search_is_best_effort_over_broken_files() {
 
 /// UM_MAX_OUTPUT_BYTES bounds the WHOLE response.
 #[test]
-fn tree_budget_covers_the_whole_response() {
-    let corpus = Corpus::new();
-    let out = insum()
-        .args(["tree", &corpus.path("regular.um"), "--max-bytes", "700"])
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    let stdout = out.stdout.len();
-    assert!(
-        stdout < 1600,
-        "response stays near the budget across notes: {stdout} bytes"
-    );
-    let value: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let last = value["notes"].as_array().unwrap().last().unwrap();
-    assert!(
-        last["next_cursor"].is_string() || last["complete"] == Value::Bool(true),
-        "pagination signal present"
-    );
+fn tree_budget_covers_compact_and_pretty_responses() {
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("multi.um");
+    write_multi_note(&file);
+    for pretty in [false, true] {
+        let budget = "3500";
+        let mut cmd = insum();
+        if pretty {
+            cmd.arg("--pretty");
+        }
+        let out = cmd
+            .args([
+                "tree",
+                file.to_string_lossy().as_ref(),
+                "--max-bytes",
+                budget,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.stdout.len() <= budget.parse::<usize>().unwrap());
+        let value: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(value["truncated"], Value::Bool(true));
+        assert_eq!(value["complete"], Value::Bool(false));
+        assert!(value["next_cursor"].is_string());
+        assert_eq!(value["skipped"].as_array().unwrap().len(), 1);
+        assert!(
+            value["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|n| n["complete"] == true)
+        );
+    }
 }
 
 /// Hostile attrs must not break the budget.
@@ -1596,8 +1642,8 @@ fn read_json_rejects_cursor() {
 // Mandatory regression gate: multi-note pagination
 // ---------------------------------------------------------------------------
 
-/// A 4-note container with sizable notes: forces mid-note pages AND note
-/// boundaries within one walk.
+/// A 4-note container with sizable notes: tree pages split only at note
+/// boundaries; annotated read exercises projection pagination separately.
 /// Rewrite ONLY the note at `index` (same id, fresh content), keeping the
 /// container shape intact — the honest scenario for cursor staleness.
 fn rewrite_one_note(path: &Path, index: usize) {
@@ -1663,12 +1709,11 @@ fn tree_pagination_walks_all_notes_of_multi_note_container() {
     let mut order_seen: Vec<String> = Vec::new();
     let mut seen_keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut boundary_resumes = 0usize;
-    let mut mid_note_resumes = 0usize;
     let mut pages = 0usize;
 
     let file_arg = file.to_string_lossy().into_owned();
     loop {
-        let mut args = vec!["tree", file_arg.as_str(), "--max-bytes", "700"];
+        let mut args = vec!["tree", file_arg.as_str(), "--max-bytes", "3500"];
         if let Some(c) = &cursor {
             args.push("--cursor");
             args.push(c);
@@ -1678,6 +1723,7 @@ fn tree_pagination_walks_all_notes_of_multi_note_container() {
         assert!(pages < 100, "walk does not terminate");
 
         for note in page["notes"].as_array().unwrap() {
+            assert_eq!(note["complete"], true, "tree returns whole notes");
             let nid = note["note_id"].as_str().unwrap().to_owned();
             if order_seen.last() != Some(&nid) {
                 order_seen.push(nid.clone());
@@ -1696,11 +1742,12 @@ fn tree_pagination_walks_all_notes_of_multi_note_container() {
         match next {
             Some(token) => {
                 let decoded = decode_cursor_json(&token);
-                if decoded["np"].is_null() && decoded["bi"].as_u64() == Some(0) {
-                    boundary_resumes += 1;
-                } else {
-                    mid_note_resumes += 1;
-                }
+                assert_eq!(
+                    decoded["bi"].as_u64(),
+                    Some(0),
+                    "cursor starts at note boundary"
+                );
+                boundary_resumes += 1;
                 cursor = Some(token);
             }
             None => break,
@@ -1722,7 +1769,6 @@ fn tree_pagination_walks_all_notes_of_multi_note_container() {
         boundary_resumes >= 1,
         "walk exercises note-boundary cursors"
     );
-    assert!(mid_note_resumes >= 1, "walk exercises mid-note cursors");
     // full coverage: 4 notes × 8 blocks = 32 blocks
     assert_eq!(seen_keys.len(), 32);
 }
@@ -1814,7 +1860,7 @@ fn tree_resume_page_reads_beyond_pinned_note() {
         "tree",
         file.to_string_lossy().as_ref(),
         "--max-bytes",
-        "700",
+        "3500",
     ]);
     let cursor = first["notes"][0]["next_cursor"]
         .as_str()
@@ -1825,7 +1871,7 @@ fn tree_resume_page_reads_beyond_pinned_note() {
         "tree",
         file.to_string_lossy().as_ref(),
         "--max-bytes",
-        "700",
+        "3500",
         "--cursor",
         &cursor,
     ]);
@@ -1955,7 +2001,7 @@ fn tree_boundary_cursor_detects_target_note_rewrite() {
     let mut cursor: Option<String> = None;
     let mut boundary = None;
     for _ in 0..50 {
-        let mut args = vec!["tree", file_arg.as_str(), "--max-bytes", "700"];
+        let mut args = vec!["tree", file_arg.as_str(), "--max-bytes", "3500"];
         if let Some(c) = &cursor {
             args.push("--cursor");
             args.push(c);
@@ -1968,6 +2014,11 @@ fn tree_boundary_cursor_detects_target_note_rewrite() {
             Some(token) => {
                 let decoded = decode_cursor_json(&token);
                 if decoded["bi"].as_u64() == Some(0) && decoded["np"].is_null() {
+                    assert_eq!(page["truncated"], Value::Bool(true));
+                    assert_eq!(page["complete"], Value::Bool(false));
+                    assert_eq!(page["next_cursor"], Value::String(token.clone()));
+                    assert_eq!(page["skipped"].as_array().unwrap().len(), 1);
+                    assert_eq!(page["skipped"][0]["reason"], "output budget");
                     boundary = Some(token);
                     break;
                 }
@@ -1989,7 +2040,7 @@ fn tree_boundary_cursor_detects_target_note_rewrite() {
             "tree",
             file_arg.as_str(),
             "--max-bytes",
-            "700",
+            "3500",
             "--cursor",
             &token,
         ])
@@ -2082,56 +2133,36 @@ fn file_arg_of(file: &Path) -> String {
     file.to_string_lossy().into_owned()
 }
 
-/// Stripping `np` from a mid-note cursor must be rejected — never
-/// silently resumed with both guards deactivated.
+/// A forged nonzero block index must be rejected instead of resuming mid-note.
 #[test]
-fn stripped_mid_note_cursor_is_rejected() {
+fn tree_rejects_mid_note_cursor_positions() {
     let dir = TempDir::new().expect("tempdir");
     let file = dir.path().join("multi.um");
     write_multi_note(&file);
-
     let first = run_json(&[
         "tree",
         file.to_string_lossy().as_ref(),
         "--max-bytes",
-        "700",
+        "3500",
     ]);
-    let token = first["notes"][0]["next_cursor"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut decoded = decode_cursor_json(&token);
-    assert!(
-        decoded["bi"].as_u64() > Some(0),
-        "fixture: first page is mid-note"
-    );
-    decoded["np"] = Value::Null;
-    let stripped = base64url_encode(decoded.to_string().as_bytes());
-
+    let token = first["next_cursor"].as_str().unwrap();
+    let mut decoded = decode_cursor_json(token);
+    decoded["bi"] = serde_json::json!(1);
+    decoded["np"] = serde_json::json!("/content/1");
+    let forged = base64url_encode(decoded.to_string().as_bytes());
     let out = insum()
         .args([
             "tree",
             file.to_string_lossy().as_ref(),
             "--max-bytes",
-            "700",
+            "3500",
             "--cursor",
-            &stripped,
+            &forged,
         ])
         .output()
         .unwrap();
-    assert_eq!(
-        out.status.code(),
-        Some(7),
-        "stripped np → CURSOR_STALE, not a resume"
-    );
-    let message = stderr_json(&out)["error"]["message"]
-        .as_str()
-        .unwrap()
-        .to_lowercase();
-    assert!(
-        message.contains("pointer"),
-        "phrased about the missing pointer: {message}"
-    );
+    assert_eq!(out.status.code(), Some(7));
+    assert_eq!(stderr_json(&out)["error"]["code"], "CURSOR_STALE");
 }
 
 /// Annotated projection renders tables as markdown (needed for the KB's
@@ -2451,8 +2482,8 @@ fn table_projection_preserves_cell_content() {
     );
 }
 
-/// A single block larger than the whole budget is emitted whole (documented
-/// exception) — but explicitly, with an um:oversized-block marker.
+/// Annotated read marks one oversized block; tree refuses when its whole note
+/// cannot fit because it cannot split notes across pages.
 #[test]
 fn annotated_marks_oversized_first_block() {
     let dir = TempDir::new().expect("tempdir");
@@ -2485,18 +2516,18 @@ fn annotated_marks_oversized_first_block() {
         "explicit marker present"
     );
 
-    // tree reports the same via a field
-    let tree = run_json(&[
-        "tree",
-        "--max-bytes",
-        "500",
-        file.to_string_lossy().as_ref(),
-    ]);
-    let oversized = tree["notes"][0]["oversized_blocks"]
-        .as_array()
-        .expect("field present");
-    assert_eq!(oversized.len(), 1);
-    assert_eq!(oversized[0], tree["notes"][0]["blocks"][0]["pointer"]);
+    let tree = insum()
+        .args([
+            "tree",
+            "--max-bytes",
+            "500",
+            file.to_string_lossy().as_ref(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(tree.status.code(), Some(5));
+    assert!(tree.stdout.is_empty());
+    assert_eq!(stderr_json(&tree)["error"]["code"], "LIMIT_EXCEEDED");
 }
 
 /// Ambiguous --note titles are surfaced with matching ids in search, never

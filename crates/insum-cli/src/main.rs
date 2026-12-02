@@ -101,6 +101,9 @@ enum Command {
         #[arg(long, default_value_t = 120)]
         text_limit: usize,
         /// Output budget in bytes (default UM_MAX_OUTPUT_BYTES).
+        /// Responses report `truncated`, `complete`, `skipped` and `next_cursor`;
+        /// resume with `--cursor`. Notes are emitted whole; a first note that
+        /// cannot fit is an explicit LIMIT_EXCEEDED error.
         #[arg(long)]
         max_bytes: Option<usize>,
         /// Resume from a next_cursor token of the previous response.
@@ -449,6 +452,7 @@ fn main() {
             *depth,
             *text_limit,
             *max_bytes,
+            cli.pretty,
             cursor.as_deref(),
             &limits,
         )

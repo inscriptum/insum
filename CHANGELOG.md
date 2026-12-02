@@ -7,6 +7,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- `insum tree` now exposes top-level `truncated`, `complete`, `skipped` and
+  `next_cursor` fields when its output budget defers notes. Pages contain only
+  whole notes; the actual compact or pretty response bytes, including newline,
+  are budgeted, and a first note that cannot fit returns `LIMIT_EXCEEDED`.
+
 - Added `FILE_NOT_FOUND` (exit 3) for initially absent `.um` and `.note`
   inputs. `READ_TORN` remains for containers that disappear after being
   found, or whose contents are empty or truncated.

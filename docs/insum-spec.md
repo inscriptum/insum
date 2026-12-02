@@ -183,18 +183,17 @@ refresh it from the generated runtime artifact and review the corpus diff.
 
 ## Pagination
 
-Responses respect `UM_MAX_OUTPUT_BYTES` / `--max-bytes` and never cut a JSON
-record in half — with the single-oversized-block exception documented below.
-An incomplete response carries `complete: false` and an opaque `next_cursor`
-token; pass it back via `--cursor`. Cursors are bound to the query options
+Responses respect `UM_MAX_OUTPUT_BYTES` / `--max-bytes`, measured on the actual
+serialized output including the newline and honoring `--pretty`. A note is
+always returned whole. If the first complete note plus its response envelope
+cannot fit, `tree` returns `LIMIT_EXCEEDED` with no partial note.
+The top-level response always reports `truncated`, `complete`, `skipped` and
+`next_cursor`. A budget-limited response has `truncated: true`,
+`complete: false`, and an opaque `next_cursor` token; pass it back via
+`--cursor`. `skipped` identifies the whole note deferred at a note boundary.
+Cursors are bound to the query options
 and the revision of the note they continue; a stale cursor fails with exit 7
 instead of silently resuming.
-
-Documented exception: a single block that does not fit into the remaining
-budget is still emitted whole rather than cut — `read --format annotated`
-appends an explicit `<!-- um:oversized-block pointer="..." budget="..." -->`
-marker (the marker records the page budget, not the remainder) and `tree`
-reports the affected pointers in the note's `oversized_blocks` field.
 
 ## Limits
 
