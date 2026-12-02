@@ -6,6 +6,7 @@ pub mod history;
 pub mod ls;
 pub mod migrate_ids;
 pub mod props;
+pub mod query;
 pub mod read;
 pub mod schema;
 pub mod search;
