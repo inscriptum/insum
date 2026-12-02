@@ -8,7 +8,7 @@ and atomic block-level writes.
 
 Command groups:
 
-- **Read** — `ls`, `search`, `tree`, `block get`, `read`, `validate`, `schema`, `history`
+- **Read** — `ls`, `search`, `query`, `tree`, `block get`, `read`, `validate`, `schema`, `history`
 - **Write** — `migrate-ids` (shipped); `apply` (shipped — block-level
   writes by ID with a revision CAS; see [docs/insum-spec.md](docs/insum-spec.md),
   stage D)

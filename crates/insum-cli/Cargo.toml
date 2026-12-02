@@ -17,12 +17,12 @@ clap = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }
 walkdir = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
 tempfile = { workspace = true }
 zip = { workspace = true }
-sha2 = { workspace = true }
 insum-test-utils = { path = "../insum-test-utils" }
 
 # the lease tests must record the same hostname lock.rs reads on the write

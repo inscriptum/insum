@@ -25,6 +25,11 @@ Format — Keep a Changelog; versioning — SemVer.
   `changed_ids` when its addressable root keeps the same ID; the response
   reports its final pointer and replacement type. A later deletion remains
   classified only as `deleted_ids`.
+- `insum query --where property:NAME=VALUE --where table:COLUMN=VALUE`
+  searches page properties and table rows using exact, case-sensitive values.
+  Predicates combine with AND; table predicates must match the same row.
+  Results include page identity, matched values and `note_rev`, with explicit
+  `truncated`, `complete` and `skipped` fields.
 
 - `insum apply` state operations — `set_property`, `set_table_cell` and
   `upsert_table_row` — plus a new `changed_ids` field in the commit

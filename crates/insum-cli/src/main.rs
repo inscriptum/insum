@@ -145,6 +145,29 @@ enum Command {
         /// Files or directories to search; defaults to `.`.
         paths: Vec<PathBuf>,
     },
+    /// Query pages by exact property values and table cells.
+    Query {
+        /// Exact predicate: property:NAME=VALUE or table:COLUMN=VALUE (repeatable).
+        #[arg(long = "where", required = true)]
+        predicates: Vec<String>,
+        /// Include hidden files.
+        #[arg(long)]
+        hidden: bool,
+        /// Maximum matching pages (default 50).
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Output budget in bytes.
+        #[arg(long)]
+        max_bytes: Option<usize>,
+        /// Resume from next_cursor in a previous query response.
+        #[arg(long)]
+        cursor: Option<String>,
+        /// Output format: json or text.
+        #[arg(long, default_value = "json")]
+        format: String,
+        /// Files or directories; defaults to `.`.
+        paths: Vec<PathBuf>,
+    },
     /// Read whole notes: JSON envelope or markdown projection (annotated / compact).
     Read {
         /// A .um container or a .note file.
@@ -483,6 +506,40 @@ fn main() {
             &limits,
         )
         .map(Output::Json),
+        Some(Command::Query {
+            predicates,
+            hidden,
+            limit,
+            max_bytes,
+            cursor,
+            format,
+            paths,
+        }) => {
+            if !matches!(format.as_str(), "json" | "text") {
+                Err(UmError::usage("query --format must be `json` or `text`"))
+            } else {
+                commands::query::run(
+                    &commands::query::QueryOptions {
+                        predicates,
+                        paths,
+                        hidden: *hidden,
+                        limit: *limit,
+                        max_bytes: *max_bytes,
+                        cursor: cursor.as_deref(),
+                        format,
+                        pretty: cli.pretty,
+                    },
+                    &limits,
+                )
+                .map(|value| {
+                    if format == "text" {
+                        Output::Text(commands::query::render_text(&value))
+                    } else {
+                        Output::Json(value)
+                    }
+                })
+            }
+        }
         Some(Command::Read {
             file,
             note,

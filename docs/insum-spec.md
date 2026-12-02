@@ -26,6 +26,8 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum tree <file> [--note <id>]... [--depth n] [--text-limit n] [--max-bytes n] [--cursor t]` | Flat preorder block listing with JSON Pointers |
 | `insum block get <file> [--note <id>] (--pointer <p>\|--id <id>)` | Full subtree of one block (wire form without `attrs.id`; `--raw` keeps it). `--id` resolves whenever the ID is present in the note; without the `features.block_ids` marker the response carries a `BLOCK_IDS_NOT_GUARANTEED` warning, an absent ID is `BLOCK_NOT_FOUND` |
 | `insum search [-F] [-i] [--limit n] [--context 0..5] <query> [<paths>...]` | Full-text search over inline text; best-effort across files |
+| `insum query --where property:NAME=VALUE [--where table:COLUMN=VALUE] [<paths>...]` | Exact, case-sensitive page-state query; predicates combine with AND |
+
 | `insum table get <file> [--note <id>] (--index <n>\|--id <id>\|--after-heading <text>) [--where COL=VALUE] [--format json\|markdown] [--max-bytes n]` | Structured read of one table: headers/rows with cell ids and pointers, values by column name; `markdown` is a GFM projection with escaped pipes. Ragged rows, duplicate header names, colspan/rowspan and nested tables surface as warnings — the response contract is documented in `insum table get --help` |
 | `insum read <file> [--note <id>] [--format json\|annotated\|compact] [--with-anchors]` | Whole-note reading; `annotated` emits `<!-- um:pointer -->` anchors; `compact` is the same projection without a single service comment (`--with-anchors` grows them back — the output is byte-identical to `annotated`) |
 | `insum schema [--type <node>] [--schema <file>]` | Show the applicable schema artifact (source, path, hash, validation capability); `--type` shows one node descriptor with its example |
@@ -34,6 +36,29 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
+
+`query --where` is repeatable and splits each predicate at its first `=`.
+Names and values are exact and case-sensitive; an empty value is valid, and
+shell quoting preserves spaces or additional `=` characters. Property
+predicates match property values on the page. All table predicates must match
+cells in the same data row of one table (any table on that page may satisfy
+them); predicates across properties and tables combine with AND. Results are
+deterministic in path and page order. JSON is the default; `--format text`
+prints the same page identity, matches, revision and completeness information
+for terminal use. `--limit` and `--max-bytes` bound output; when truncated,
+resume with the returned `next_cursor`. The cursor binds predicates, input
+paths and a SHA-256 snapshot of scanned note revisions, and becomes stale if
+the sources change. The budget applies to the complete JSON (including
+diagnostics and cursor), pretty JSON, or text output. If an individual match
+cannot fit, the command returns `LIMIT_EXCEEDED`; it never skips ahead to a
+smaller match. Structural table errors are `NOTE_DOC_INVALID` with
+`TABLE_HEADER_DUPLICATE` or `TABLE_ROW_RAGGED` diagnostics. Projection
+warnings appear under `warnings`, with `complete: false`; oversized diagnostic
+lists are summarized by `skipped_omitted` / `warnings_omitted`.
+
+```sh
+insum query --where 'property:Status=review' --where 'table:MR=42' reviews.um
+```
 
 `--note <value>` resolves the value as the note id (ULID) first, then as an
 exact note title; a title matching several notes fails with their ids listed
