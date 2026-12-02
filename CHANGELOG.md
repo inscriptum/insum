@@ -7,6 +7,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- `insum search -F` now indexes visible inline text marked as code (for
+  example, shell variables and assignments), while retaining the containing
+  block and note attribution for paragraphs, table cells, and code blocks.
+
 - `insum read --format annotated` no longer repeats the base list marker for a table cell whose content begins with a list; nested list markers remain visible. Cells beginning with paragraphs and ordinary tables keep their existing output.
 
 - `insum migrate-ids --note` now uses the shared note selector: an exact ULID

@@ -228,6 +228,56 @@ fn search_attribution_with_note_filter_resolves_on_selected_note() {
 }
 
 #[test]
+fn search_indexes_inline_code_marks_and_preserves_block_attribution() {
+    let dir = TempDir::new().unwrap();
+    let id = fixtures::ulid_seq(41);
+    let blocks = vec![
+        serde_json::json!({"type":"paragraph","content":[
+            {"type":"text","text":"REXY_PAC_ALL=1","marks":[{"type":"code"}]},
+            {"type":"text","text":" and ${VAR:-default}","marks":[{"type":"code"}]}
+        ]}),
+        serde_json::json!({"type":"table","content":[{"type":"tableRow","content":[
+            {"type":"tableCell","content":[{"type":"paragraph","content":[
+                {"type":"text","text":"table-code-token","marks":[{"type":"code"}]}
+            ]}]}
+        ]}]}),
+        serde_json::json!({"type":"hljsCodeBlock","content":[
+            {"type":"text","text":"codeblock-code-token","marks":[{"type":"code"}]}
+        ]}),
+    ];
+    let file_path = dir.path().join("code.um");
+    fixtures::write_um(
+        &file_path,
+        &[fixtures::FixtureNote::title_page(
+            &id, "Code", "search", &blocks,
+        )],
+    )
+    .unwrap();
+    let file = file_path.to_string_lossy().into_owned();
+
+    for (query, expected_pointer, expected_text) in [
+        ("REXY_PAC_ALL", "/content/2", "REXY_PAC_ALL=1"),
+        ("VAR:-default", "/content/2", "${VAR:-default}"),
+        (
+            "table-code-token",
+            "/content/3/content/0/content/0/content/0",
+            "table-code-token",
+        ),
+        ("codeblock-code-token", "/content/4", "codeblock-code-token"),
+    ] {
+        let result = run_json(&["search", "-F", query, &file]);
+        assert_eq!(result["complete"], true, "query {query}");
+        let matches = result["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 1, "query {query}: {matches:?}");
+        let hit = &matches[0];
+        assert_eq!(hit["note_id"], id);
+        assert_eq!(hit["pointer"], expected_pointer);
+        assert!(hit["text"].as_str().unwrap().contains(expected_text));
+        assert_invariant(&file, matches);
+    }
+}
+
+#[test]
 fn search_attribution_spans_um_and_note_files() {
     let dir = TempDir::new().unwrap();
     let file = shared_text_corpus(dir.path(), 4, 2);

@@ -564,7 +564,10 @@ the default listing, which stays byte-identical without them.
 
 ## Notes on data fidelity
 
-- Unknown node or mark types are preserved verbatim in outputs derived from
+- `search` matches the visible text of inline text nodes regardless of
+  formatting marks, including code marks; the hit remains attributed to the
+  block that directly contains that text (a paragraph inside a table cell is
+  attributed to that paragraph). Unknown inline node types are preserved verbatim in outputs derived from
   the document and reported as `UNKNOWN_NODE_TYPE` warnings; text behind an
   unknown inline node is withheld (`text_incomplete`) rather than partially
   extracted — search lowers `complete` accordingly, so "zero matches with
