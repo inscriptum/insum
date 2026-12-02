@@ -7,6 +7,12 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- `insum migrate-ids --note` now uses the shared note selector: an exact ULID
+  or exact title resolves consistently with read commands, ambiguous titles
+  report candidate IDs, and only selected verified pages receive the
+  `features.block_ids` marker. Duplicate note IDs no longer cause a distinct
+  title-selected page to be skipped; filters deduplicate by payload path.
+
 - `insum tree` now exposes top-level `truncated`, `complete`, `skipped` and
   `next_cursor` fields when its output budget defers notes. Pages contain only
   whole notes; the actual compact or pretty response bytes, including newline,

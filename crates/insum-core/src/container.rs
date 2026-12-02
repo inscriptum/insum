@@ -127,6 +127,43 @@ impl UmContainer {
             })
     }
 
+    /// Resolve a note selector consistently across commands: exact manifest
+    /// id first, then exact (case-sensitive) title. Ambiguous titles are
+    /// rejected with candidate ids instead of silently choosing one.
+    pub fn resolve_note(&self, value: &str) -> Result<&NoteDescriptor, UmError> {
+        if let Ok(descriptor) = self.find_note(value) {
+            return Ok(descriptor);
+        }
+        let matches: Vec<&NoteDescriptor> = self
+            .notes_in_order()
+            .into_iter()
+            .filter(|note| note.title.as_deref() == Some(value))
+            .collect();
+        match matches.as_slice() {
+            [descriptor] => Ok(descriptor),
+            [] => Err(UmError::new(
+                ErrorCode::NoteNotFound,
+                format!("note {value:?} is not in the manifest"),
+            )
+            .with_hint(
+                "`--note` takes a note id (ULID) or an exact note title; list notes with `insum ls <file>`",
+            )),
+            many => {
+                let ids: Vec<&str> = many.iter().map(|note| note.id.as_str()).collect();
+                Err(UmError::new(
+                    ErrorCode::NoteNotFound,
+                    format!(
+                        "note title {value:?} is ambiguous: {} notes match (ids: {})",
+                        ids.len(),
+                        ids.join(", ")
+                    ),
+                )
+                .with_hint("Pass the note id (ULID) instead of the title.")
+                .with_details(serde_json::json!({ "ambiguous": true, "ids": ids })))
+            }
+        }
+    }
+
     /// Resolve a note descriptor by its payload path — the unique archive
     /// key. Unlike [`UmContainer::find_note`] (which matches the manifest id
     /// and answers the first duplicate), a payload path identifies exactly

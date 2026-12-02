@@ -213,8 +213,8 @@ enum Command {
     MigrateIds {
         /// A .um container or a .note file.
         file: PathBuf,
-        /// Migrate only these notes (ids, repeatable); default: every note
-        /// that needs migration.
+        /// Migrate only these notes (ULID or exact title, repeatable);
+        /// default: every note that needs migration.
         #[arg(long)]
         note: Vec<String>,
         /// Plan without writing; preview IDs may differ from commit IDs.

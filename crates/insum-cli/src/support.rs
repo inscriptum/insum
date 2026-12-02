@@ -219,39 +219,7 @@ fn resolve_note<'a>(
     container: &'a UmContainer,
     value: &str,
 ) -> Result<&'a NoteDescriptor, UmError> {
-    if let Ok(descriptor) = container.find_note(value) {
-        return Ok(descriptor);
-    }
-    let matches: Vec<&NoteDescriptor> = container
-        .notes_in_order()
-        .into_iter()
-        .filter(|note| note.title.as_deref() == Some(value))
-        .collect();
-    match matches.as_slice() {
-        [descriptor] => Ok(descriptor),
-        [] => Err(UmError::new(
-            ErrorCode::NoteNotFound,
-            format!("note {value:?} is not in the manifest"),
-        )
-        .with_hint(
-            "`--note` takes a note id (ULID) or an exact note title; list notes with `insum ls <file>`",
-        )),
-        many => {
-            // W-09: ambiguity is signalled STRUCTURALLY (details field), not
- // via the message text — says messages may change.
-            let ids: Vec<&str> = many.iter().map(|note| note.id.as_str()).collect();
-            Err(UmError::new(
-                ErrorCode::NoteNotFound,
-                format!(
-                    "note title {value:?} is ambiguous: {} notes match (ids: {})",
-                    ids.len(),
-                    ids.join(", ")
-                ),
-            )
-            .with_hint("Pass the note id (ULID) instead of the title.")
-            .with_details(json!({ "ambiguous": true, "ids": ids })))
-        }
-    }
+    container.resolve_note(value)
 }
 
 /// Open a `.um`/`.note` path and read the requested notes in manifest order.

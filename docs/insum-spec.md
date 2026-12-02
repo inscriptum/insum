@@ -41,7 +41,7 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum schema [--type <node>] [--schema <file>]` | Show the applicable schema artifact (source, path, hash, validation capability); `--type` shows one node descriptor with its example |
 | `insum validate [--strict] [--hidden] [--schema <file>] <paths>...` | Validation with an explicit level: `structural` or `schema` |
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
-| `insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
+| `insum migrate-ids <file> [--note <id|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
@@ -246,14 +246,16 @@ larger (a documented systemic property shared by every command).
 
 ## Stage C — `migrate-ids`
 
-`insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]`
+`insum migrate-ids <file> [--note <id|title>]... [--dry-run] [--schema <file>]`
 assigns guaranteed block IDs to a note's addressable blocks (per the schema
 artifact's `id_rules` grammar — generated IDs are cryptographically random
 and grammar-checked) and stamps `features.block_ids: 1` plus the schema
 fingerprint into the note's metadata: the descriptor's `features` object in
 the `.um` manifest, or the envelope's `features` for a `.note` (a legacy
-`.note` is converted to the envelope shape). `--note` takes note ids
-(repeatable; a repeated filter selects the note once).
+`.note` is converted to the envelope shape). `--note` takes an exact ULID or
+exact, case-sensitive note title (repeatable; a repeated filter selects the
+note once). ULIDs take precedence; ambiguous titles fail with candidate IDs.
+Only selected and verified pages receive the marker.
 
 - The marker records that the page's IDs were verified under the stored
   schema fingerprint. A page whose IDs are already complete still gets the

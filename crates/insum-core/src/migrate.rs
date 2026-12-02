@@ -640,17 +640,18 @@ pub fn migrate_um(
     let mut container = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_before = container.file_rev()?;
 
-    // selection: note ids (--note repeats) or every note needing migration.
-    // A note is selected once even when named repeatedly or through both
-    // its id and its title (m-7): duplicate selections would be planned
-    // twice with independently generated ids and collide in the rewrite.
+    // selection: note ids/titles (--note repeats) or every note needing
+    // migration. A payload path is the descriptor identity: duplicate note
+    // ids are permitted, so deduplicating by id would silently skip a
+    // distinct page selected by its title. Repeated filters for the same
+    // payload still select it once (m-7).
     let selected: Vec<crate::model::NoteDescriptor> = match filters {
         Some(filters) => {
             let mut seen: BTreeSet<String> = BTreeSet::new();
             let mut out = Vec::new();
             for filter in filters {
-                let descriptor = container.find_note(filter)?;
-                if seen.insert(descriptor.id.clone()) {
+                let descriptor = container.resolve_note(filter)?;
+                if seen.insert(descriptor.path.clone()) {
                     out.push(descriptor.clone());
                 }
             }
