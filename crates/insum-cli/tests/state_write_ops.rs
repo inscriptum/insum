@@ -243,25 +243,30 @@ impl Fixture {
         let before = fs::read(&self.file).unwrap();
         let rev = note_rev(&mut insum(), &self.file, note);
         let ops_path = package(self.dir.path(), Some(note), &rev, ops);
-        let output = insum()
-            .args([
+        let mut errors = [true, false].map(|dry_run| {
+            let mut command = insum();
+            command.args([
                 "apply",
                 &self.file,
                 "--ops",
                 &ops_path,
                 "--schema",
                 &self.artifact,
-            ])
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "the package must fail");
-        let error = stderr_json(&output);
+            ]);
+            if dry_run {
+                command.arg("--dry-run");
+            }
+            let output = command.output().unwrap();
+            assert!(!output.status.success(), "the package must fail");
+            stderr_json(&output)
+        });
+        assert_eq!(errors[0], errors[1], "dry-run and commit must agree");
         assert_eq!(
             fs::read(&self.file).unwrap(),
             before,
             "the refusal touched nothing (§8.7)"
         );
-        error
+        std::mem::take(&mut errors[0])
     }
 
     /// The committed payload of one note (read by entry name — the note ID
@@ -270,6 +275,104 @@ impl Fixture {
         let bytes = read_entry(&self.file, &format!("notes/{note}.json"));
         serde_json::from_slice(&bytes).unwrap()
     }
+}
+
+#[test]
+fn append_child_uses_parent_id_and_reports_the_container_that_rejected_content() {
+    let fixture = Fixture::new();
+    let row = json!({"type": "tableRow", "content": [{
+        "type": "tableCell", "content": [{"type": "paragraph", "content": [
+            {"type": "text", "text": "new row"}
+        ]}]
+    }]});
+    let wrong_selector = fixture.apply_failing(
+        &fixture.note1(),
+        json!([
+            {"op": "set_attrs", "id": "head000001", "set": {"level": 3}},
+            {"op": "append_child", "id": "tabl000001", "nodes": [row]}
+        ]),
+    );
+    assert_eq!(wrong_selector["code"], "INVALID_OPERATION");
+    assert_eq!(wrong_selector["details"]["operation_index"], 1);
+    assert_eq!(
+        wrong_selector["details"]["target_container"]["id"],
+        "tabl000001"
+    );
+    assert!(
+        wrong_selector["hint"]
+            .as_str()
+            .unwrap()
+            .contains("parent_id")
+    );
+
+    let wrong_container = fixture.apply_failing(
+        &fixture.note1(),
+        json!([
+            {"op": "set_attrs", "id": "head000001", "set": {"level": 3}},
+            {"op": "append_child", "parent_id": "row0000001", "nodes": [row]},
+            {"op": "insert_before", "id": "row0000001", "nodes": [row]},
+            {"op": "set_property", "name": "Reviewer", "value": "Reviewer Name"}
+        ]),
+    );
+    assert_eq!(wrong_container["code"], "CONTENT_NOT_ALLOWED");
+    assert_eq!(wrong_container["details"]["operation_index"], 1);
+    assert_eq!(
+        wrong_container["details"]["target_container"],
+        json!({
+            "type": "tableRow", "id": "row0000001", "pointer": "/content/5/content/2"
+        })
+    );
+    assert!(
+        wrong_container["message"]
+            .as_str()
+            .unwrap()
+            .contains("row0000001")
+    );
+
+    let success = fixture.apply(
+        &fixture.note1(),
+        json!([
+            {"op": "insert_after", "id": "row0000001", "nodes": [row]},
+            {"op": "append_child", "parent_id": "tabl000001", "nodes": [row]}
+        ]),
+    );
+    assert_eq!(success["operations_applied"], 2);
+    let doc = fixture.payload(&fixture.note1());
+    assert_eq!(doc["content"][4]["content"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn bare_text_under_a_replacement_reports_the_node_and_operation() {
+    let fixture = Fixture::new();
+    let error = fixture.apply_failing(
+        &fixture.note1(),
+        json!([
+            {"op": "set_attrs", "id": "head000001", "set": {"level": 3}},
+            {"op": "replace_content", "id": "cell000001", "content": [
+                {"type": "paragraph", "text": "lost text"}
+            ]}
+        ]),
+    );
+    assert_eq!(error["code"], "INVALID_NODE");
+    assert_eq!(error["details"]["operation_index"], 1);
+    assert_eq!(error["details"]["node_pointer"], "/content/0");
+    assert_eq!(error["details"]["target_container"]["id"], "cell000001");
+
+    let success = fixture.apply(
+        &fixture.note1(),
+        json!([
+            {"op": "replace_content", "id": "cell000001", "content": []},
+            {"op": "append_child", "parent_id": "cell000001", "nodes": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "preserved text"}]}
+            ]}
+        ]),
+    );
+    assert_eq!(success["operations_applied"], 2);
+    let doc = fixture.payload(&fixture.note1());
+    assert_eq!(
+        doc.pointer("/content/4/content/1/content/0/content/0/content/0/text"),
+        Some(&json!("preserved text"))
+    );
 }
 
 /// Build the marked two-note container (§4.6: migrate-ids is the only

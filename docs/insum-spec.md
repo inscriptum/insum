@@ -357,6 +357,15 @@ package is JSON read from a file or stdin (`-`):
   on one anchor keep the operation order (no reversal); a deleted block
   fails every later operation on its ID (`BLOCK_NOT_FOUND`, exit 3) — no
   address forwarding, ever.
+- **Addressing and text payloads.** Use `parent_id` with `append_child`.
+  Pass `null` or omit it to append to the document root. Supplying `id`
+  on `append_child` returns `INVALID_OPERATION`, with a hint to use
+  `parent_id`. To insert a table row next to an existing row, use
+  `insert_before` or `insert_after` with that row's `id`.
+  Use `"content": [{"type":"text","text":"Hello"}]` to put text in a
+  block. A string `text` field on any input node whose type differs from
+  `text`, including nodes nested under `content`, returns `INVALID_NODE`
+  with `error.details.node_pointer` relative to the operation.
 - **Schema gate.** The write runs only under a verified runtime or explicit
   artifact (the bundled fallback refuses with `SCHEMA_UNAVAILABLE`, a
   failed hash with `SCHEMA_MISMATCH`) and only on a note that carries the
@@ -365,7 +374,15 @@ package is JSON read from a file or stdin (`-`):
   content-expression violations are `CONTENT_NOT_ALLOWED`, node/mark types
   the artifact does not declare are `UNSUPPORTED_NODE_TYPE`, malformed
   node JSON is `INVALID_NODE` — the full diagnostic list travels in
-  `error.details.diagnostics`. Limits: the package may hold at most
+  `error.details.diagnostics`. For `CONTENT_NOT_ALLOWED`,
+  `error.details.target_container` identifies the container by `type`,
+  `id` (or `null`) and `pointer` in the resulting working copy. The root
+  pointer is the empty string. `error.details.operation_index` locates
+  the zero-based operation that caused the failure when attribution is
+  possible. A mismatch already present in the source can have a container
+  address without an operation index. A rejected input can identify its
+  target by the supplied selector before the document is loaded.
+  The package may hold at most
   `UM_MAX_APPLY_OPS` operations and `UM_MAX_OPS_BYTES` bytes, and its
   JSON nesting may not exceed `UM_MAX_DEPTH` (`LIMIT_EXCEEDED`);
   package envelope violations — non-UTF-8 bytes, unparseable JSON —

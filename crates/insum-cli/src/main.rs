@@ -208,6 +208,15 @@ enum Command {
     /// receive IDs at commit (`created_ids`), existing blocks the
     /// operations rewrite in place keep theirs and are reported in
     /// `changed_ids`.
+    ///
+    /// For append_child, use `parent_id` for a container block or
+    /// `parent_id: null` for the document root. To insert beside an
+    /// existing block, including a table row, use insert_before or
+    /// insert_after with that block's `id`.
+    ///
+    /// Put block text in `content: [{"type":"text","text":"…"}]`.
+    /// Errors can report the zero-based `details.operation_index` and
+    /// `details.target_container`.
     Apply {
         /// A .um container or a .note file.
         file: PathBuf,
