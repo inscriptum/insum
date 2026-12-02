@@ -7,6 +7,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- CLI output handles a closed stdout pipe without panicking (exit 141 on Unix,
+  the standard write-error exit on Windows); closed stderr pipes also fail
+  cleanly, and other stdout write failures remain errors. `--schema` is now
+  advertised only by commands that accept it.
+
 - `insum search -F` now indexes visible inline text marked as code (for
   example, shell variables and assignments), while retaining the containing
   block and note attribution for paragraphs, table cells, and code blocks.

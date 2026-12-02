@@ -9,6 +9,7 @@ mod commands;
 mod cursor;
 mod support;
 
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser};
@@ -36,10 +37,6 @@ struct Cli {
     /// Format JSON output with a two-space indent.
     #[arg(long, global = true)]
     pretty: bool,
-
-    /// Explicit schema artifact for commands that support it.
-    #[arg(long, global = true, value_name = "PATH")]
-    schema: Option<PathBuf>,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -193,6 +190,9 @@ enum Command {
     },
     /// Read-only validation; reports the schema source and validation level.
     Validate {
+        /// Explicit schema artifact.
+        #[arg(long, value_name = "PATH")]
+        schema: Option<PathBuf>,
         /// Turn warnings into errors.
         #[arg(long)]
         strict: bool,
@@ -204,6 +204,9 @@ enum Command {
     },
     /// Show the applicable schema artifact, its source and fingerprint.
     Schema {
+        /// Explicit schema artifact.
+        #[arg(long, value_name = "PATH")]
+        schema: Option<PathBuf>,
         /// Describe one node type from the artifact.
         #[arg(long, value_name = "NODE")]
         r#type: Option<String>,
@@ -211,6 +214,9 @@ enum Command {
     /// Assign guaranteed block IDs and stamp the `features.block_ids`
     /// marker on existing pages (stage C).
     MigrateIds {
+        /// Explicit schema artifact.
+        #[arg(long, value_name = "PATH")]
+        schema: Option<PathBuf>,
         /// A .um container or a .note file.
         file: PathBuf,
         /// Migrate only these notes (ULID or exact title, repeatable);
@@ -266,6 +272,9 @@ enum Command {
     Apply {
         /// A .um container or a .note file.
         file: PathBuf,
+        /// Explicit schema artifact.
+        #[arg(long, value_name = "PATH")]
+        schema: Option<PathBuf>,
         /// Operations package: JSON file path, or `-` to read stdin.
         #[arg(long, value_name = "FILE")]
         ops: String,
@@ -303,6 +312,9 @@ enum PageAction {
     Add {
         /// An existing .um container.
         file: PathBuf,
+        /// Explicit schema artifact.
+        #[arg(long, value_name = "PATH")]
+        schema: Option<PathBuf>,
         /// ProseMirror noteDoc JSON file, or `-` to read stdin.
         #[arg(long, value_name = "FILE")]
         input: PathBuf,
@@ -392,7 +404,7 @@ enum TableAction {
 }
 
 fn main() {
-    let cli = match Cli::try_parse() {
+    let cli = match Cli::try_parse_from(normalize_schema_args(std::env::args_os())) {
         Ok(cli) => cli,
         Err(err) => exit_with_clap_error(err),
     };
@@ -402,27 +414,14 @@ fn main() {
         std::process::exit(0);
     }
 
-    // --schema is accepted globally but only schema-aware commands know it;
-    // say so before running anything
-    if !matches!(
-        cli.command,
-        Some(Command::Validate { .. })
-            | Some(Command::Schema { .. })
-            | Some(Command::MigrateIds { .. })
-            | Some(Command::Page { .. })
-            | Some(Command::Apply { .. })
-    ) && cli.schema.is_some()
-    {
-        let err = UmError::usage(
-            "--schema is supported by `insum schema`, `insum validate`, `insum migrate-ids`, `insum page add` and `insum apply` only",
-        );
-        fail(&err, cli.pretty);
-    }
-
     let limits = insum_core::Limits::from_env();
     let result: Result<Output, UmError> = match &cli.command {
         None => {
-            let _ = Cli::command().print_help();
+            let mut help = Cli::command();
+            let mut bytes = Vec::new();
+            help.write_long_help(&mut bytes)
+                .expect("writing clap help to memory cannot fail");
+            write_stdout(&bytes);
             std::process::exit(0);
         }
         Some(Command::Ls {
@@ -576,19 +575,17 @@ fn main() {
             &limits,
         ),
         Some(Command::Validate {
+            schema,
             strict,
             hidden,
             paths,
-        }) => {
-            // --schema is accepted globally but only schema-aware commands know it
-            commands::validate::run(paths, *strict, cli.schema.as_deref(), *hidden, &limits)
-                .map(Output::Json)
-        }
-        Some(Command::Schema { r#type }) => {
-            commands::schema::run(cli.schema.as_deref(), r#type.as_deref(), &limits)
-                .map(Output::Json)
+        }) => commands::validate::run(paths, *strict, schema.as_deref(), *hidden, &limits)
+            .map(Output::Json),
+        Some(Command::Schema { schema, r#type }) => {
+            commands::schema::run(schema.as_deref(), r#type.as_deref(), &limits).map(Output::Json)
         }
         Some(Command::MigrateIds {
+            schema,
             file,
             note,
             dry_run,
@@ -602,7 +599,7 @@ fn main() {
                 Some(ext) if ext.eq_ignore_ascii_case("um") => commands::migrate_ids::run_um(
                     file,
                     filters.as_deref(),
-                    cli.schema.as_deref(),
+                    schema.as_deref(),
                     *dry_run,
                     &limits,
                 )
@@ -613,13 +610,8 @@ fn main() {
                             "--note is not allowed for a .note file (it holds a single document)",
                         ))
                     } else {
-                        commands::migrate_ids::run_note(
-                            file,
-                            cli.schema.as_deref(),
-                            *dry_run,
-                            &limits,
-                        )
-                        .map(Output::Json)
+                        commands::migrate_ids::run_note(file, schema.as_deref(), *dry_run, &limits)
+                            .map(Output::Json)
                     }
                 }
                 _ => Err(UmError::new(
@@ -633,12 +625,15 @@ fn main() {
                 PageAction::Add {
                     file,
                     input,
+                    schema,
                     dry_run,
                 },
-        }) => commands::page::add(file, input, cli.schema.as_deref(), *dry_run, &limits)
-            .map(Output::Json),
+        }) => {
+            commands::page::add(file, input, schema.as_deref(), *dry_run, &limits).map(Output::Json)
+        }
         Some(Command::Apply {
             file,
+            schema,
             ops,
             dry_run,
             if_match,
@@ -648,7 +643,7 @@ fn main() {
                     file,
                     &package,
                     if_match.as_deref(),
-                    cli.schema.as_deref(),
+                    schema.as_deref(),
                     *dry_run,
                     &limits,
                 )
@@ -657,7 +652,7 @@ fn main() {
                     file,
                     &package,
                     if_match.as_deref(),
-                    cli.schema.as_deref(),
+                    schema.as_deref(),
                     *dry_run,
                     &limits,
                 )
@@ -679,9 +674,106 @@ fn main() {
 
     match result {
         Ok(Output::Json(value)) => print_json(&value, cli.pretty),
-        Ok(Output::Text(text)) => print!("{text}"),
+        Ok(Output::Text(text)) => write_stdout(text.as_bytes()),
         Err(err) => fail(&err, cli.pretty),
     }
+}
+
+/// Preserve the historical `insum --schema PATH COMMAND` spelling while
+/// keeping the option scoped to schema-aware subcommands in clap's help.
+fn normalize_schema_args(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Vec<std::ffi::OsString> {
+    use std::ffi::OsString;
+
+    let args: Vec<OsString> = args.into_iter().collect();
+    let root_commands = [
+        "ls",
+        "props",
+        "tree",
+        "block",
+        "table",
+        "search",
+        "query",
+        "read",
+        "validate",
+        "schema",
+        "migrate-ids",
+        "page",
+        "apply",
+        "history",
+    ];
+    let mut schema_args = Vec::new();
+    let mut removed = vec![false; args.len()];
+    let mut i = 1;
+    let mut command_index = None;
+    while i < args.len() {
+        let Some(token) = args[i].to_str() else { break };
+        if token == "--" {
+            break;
+        }
+        if token == "--schema" {
+            if let Some(value) = args.get(i + 1) {
+                schema_args.extend([args[i].clone(), value.clone()]);
+                removed[i] = true;
+                removed[i + 1] = true;
+                i += 2;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if token.starts_with("--schema=") {
+            schema_args.push(args[i].clone());
+            removed[i] = true;
+            i += 1;
+            continue;
+        }
+        if token.starts_with('-') {
+            // These global switches take no value. Other options before a
+            // subcommand are invalid anyway, so skip a following token as
+            // their potential value instead of mistaking it for a command.
+            let takes_value = !matches!(token, "--pretty" | "--version" | "--help" | "-h");
+            i += 1 + usize::from(takes_value && !token.contains('='));
+            continue;
+        }
+        if root_commands.contains(&token) {
+            command_index = Some(i);
+        }
+        break;
+    }
+    let Some(command_index) = command_index else {
+        return args;
+    };
+    let command = args[command_index].to_string_lossy().into_owned();
+    let schema_supported = matches!(
+        command.as_str(),
+        "schema" | "validate" | "migrate-ids" | "page" | "apply"
+    );
+    if !schema_supported || schema_args.is_empty() {
+        return args;
+    }
+    let insertion_index =
+        if command == "page" && args.get(command_index + 1).is_some_and(|arg| arg == "add") {
+            command_index + 2
+        } else {
+            command_index + 1
+        };
+
+    let mut normalized = Vec::with_capacity(args.len());
+    for (index, arg) in args.into_iter().enumerate() {
+        if index == insertion_index {
+            normalized.append(&mut schema_args);
+        }
+        if removed[index] {
+            continue;
+        }
+        normalized.push(arg);
+    }
+    if insertion_index >= removed.len() {
+        normalized.append(&mut schema_args);
+    }
+    normalized
 }
 
 /// The `--version` payload: `cli_version`, supported `api_versions`, UM
@@ -697,11 +789,41 @@ fn version_json() -> serde_json::Value {
 
 /// Print exactly one JSON document plus a newline to stdout.
 fn print_json(value: &serde_json::Value, pretty: bool) {
-    if pretty {
-        println!("{value:#}");
+    let bytes = if pretty {
+        format!("{value:#}\n").into_bytes()
     } else {
-        println!("{value}");
+        format!("{value}\n").into_bytes()
+    };
+    write_stdout(&bytes);
+}
+
+fn write_stdout(bytes: &[u8]) {
+    if let Err(err) = write_bytes(&mut io::stdout().lock(), bytes) {
+        if err.kind() != io::ErrorKind::BrokenPipe {
+            let diagnostic = format!("insum: failed to write stdout: {err}\n");
+            let _ = write_bytes(&mut io::stderr().lock(), diagnostic.as_bytes());
+        }
+        std::process::exit(write_error_exit_code(&err));
     }
+}
+
+fn write_stderr(bytes: &[u8], success_exit_code: i32) -> ! {
+    match write_bytes(&mut io::stderr().lock(), bytes) {
+        Ok(()) => std::process::exit(success_exit_code),
+        Err(err) => std::process::exit(write_error_exit_code(&err)),
+    }
+}
+
+fn write_error_exit_code(err: &io::Error) -> i32 {
+    if err.kind() == io::ErrorKind::BrokenPipe {
+        #[cfg(unix)]
+        return 128 + 13;
+    }
+    1
+}
+
+fn write_bytes(writer: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    writer.write_all(bytes)
 }
 
 /// Print the error envelope to stderr, stdout stays empty, exit per
@@ -712,8 +834,7 @@ fn fail(err: &UmError, pretty: bool) -> ! {
     } else {
         serde_json::to_string(&envelope).expect("error envelope serializes")
     };
-    eprintln!("{rendered}");
-    std::process::exit(err.code.exit_code());
+    write_stderr(format!("{rendered}\n").as_bytes(), err.code.exit_code());
 }
 
 /// clap-level failures: help goes to stdout (exit 0), argument errors become
@@ -723,11 +844,15 @@ fn exit_with_clap_error(err: clap::Error) -> ! {
 
     match err.kind() {
         DisplayHelp | DisplayHelpOnMissingArgumentOrSubcommand => {
-            let _ = err.print();
+            let mut bytes = err.to_string().into_bytes();
+            bytes.push(b'\n');
+            write_stdout(&bytes);
             std::process::exit(0);
         }
         DisplayVersion => {
-            let _ = err.print();
+            let mut bytes = err.to_string().into_bytes();
+            bytes.push(b'\n');
+            write_stdout(&bytes);
             std::process::exit(0);
         }
         _ => {
@@ -751,5 +876,58 @@ mod tests {
         assert_eq!(v["cli_version"], CLI_VERSION);
         assert_eq!(v["api_versions"], serde_json::json!([1]));
         assert_eq!(v["um_versions"], serde_json::json!([1]));
+    }
+
+    #[test]
+    fn output_write_errors_remain_distinguishable() {
+        struct FailingWriter(io::ErrorKind);
+        impl Write for FailingWriter {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::new(self.0, "injected"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let broken_pipe =
+            write_bytes(&mut FailingWriter(io::ErrorKind::BrokenPipe), b"output").unwrap_err();
+        assert_eq!(broken_pipe.kind(), io::ErrorKind::BrokenPipe);
+        let disk_error = write_bytes(
+            &mut FailingWriter(io::ErrorKind::PermissionDenied),
+            b"output",
+        )
+        .unwrap_err();
+        assert_eq!(disk_error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(write_error_exit_code(&disk_error), 1);
+        #[cfg(unix)]
+        assert_eq!(write_error_exit_code(&broken_pipe), 141);
+        #[cfg(not(unix))]
+        assert_eq!(write_error_exit_code(&broken_pipe), 1);
+    }
+
+    #[test]
+    fn schema_argument_normalization_skips_option_values_and_preserves_delimiter() {
+        use std::ffi::OsString;
+
+        let normalize = |args: &[&str]| {
+            normalize_schema_args(args.iter().map(OsString::from))
+                .into_iter()
+                .map(|arg| arg.into_string().unwrap())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            normalize(&["insum", "--schema", "schema", "validate", "--help"]),
+            ["insum", "validate", "--schema", "schema", "--help"]
+        );
+        assert_eq!(
+            normalize(&["insum", "--schema=custom.json", "page", "add", "x.um"]),
+            ["insum", "page", "add", "--schema=custom.json", "x.um"]
+        );
+        assert_eq!(
+            normalize(&["insum", "--", "validate", "--help"]),
+            ["insum", "--", "validate", "--help"]
+        );
     }
 }

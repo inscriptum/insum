@@ -3,6 +3,9 @@
 
 use assert_cmd::Command;
 use serde_json::Value;
+use serde_json::json;
+#[cfg(unix)]
+use std::process::Stdio;
 
 fn insum() -> Command {
     Command::cargo_bin("insum").expect("insum binary builds")
@@ -70,6 +73,132 @@ fn apply_help_documents_package_envelope_and_state_operation_shapes() {
             "apply help must include {fragment:?}"
         );
     }
+}
+
+#[test]
+fn schema_flag_is_shown_only_for_commands_that_accept_it() {
+    for command in ["schema", "validate", "migrate-ids", "page add", "apply"] {
+        let mut args = vec![command.split_whitespace().next().unwrap()];
+        if let Some(action) = command.split_whitespace().nth(1) {
+            args.push(action);
+        }
+        args.push("--help");
+        let output = insum().args(args).output().unwrap();
+        assert!(output.status.success(), "{command} --help failed");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("--schema"),
+            "{command}"
+        );
+    }
+
+    let output = insum()
+        .args(["--schema", "schema", "validate", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("--schema"));
+
+    for command in ["props", "ls", "tree", "search"] {
+        let output = insum().args([command, "--help"]).output().unwrap();
+        assert!(output.status.success(), "{command} --help failed");
+        assert!(
+            !String::from_utf8_lossy(&output.stdout).contains("--schema"),
+            "{command} help must not advertise --schema"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_stdout_pipe_exits_with_sigpipe_status_without_panic_output() {
+    let dir = tempfile::tempdir().unwrap();
+    for index in 0..2500 {
+        std::fs::write(dir.path().join(format!("entry-{index:04}.txt")), b"").unwrap();
+    }
+
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
+        .args(["ls", dir.path().to_str().unwrap()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(141));
+    assert!(
+        output.stderr.is_empty(),
+        "closed pipe must not print a panic"
+    );
+}
+
+#[cfg(unix)]
+fn assert_closed_stdout_exits_with_sigpipe(args: &[&str]) {
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(141),
+        "args={:?}, stderr={}",
+        args.iter().map(|s| s.len().min(100)).collect::<Vec<_>>(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_stdout_pipe_is_handled_for_read_text_and_query_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let value = "v".repeat(160_000);
+    let note = dir.path().join("large.note");
+    let doc = json!({
+        "type": "noteDoc",
+        "content": [
+            insum_test_utils::note_property("Status", &[value.as_str()]),
+            {"type": "paragraph", "content": [{"type": "text", "text": value}]}
+        ]
+    });
+    insum_test_utils::write_legacy_note(&note, &doc).unwrap();
+    let note_arg = note.to_str().unwrap();
+    let predicate = format!("property:Status={value}");
+
+    assert_closed_stdout_exits_with_sigpipe(&["read", note_arg, "--format", "compact"]);
+    assert_closed_stdout_exits_with_sigpipe(&[
+        "query",
+        "--where",
+        &predicate,
+        "--max-bytes",
+        "1000000",
+        "--format",
+        "text",
+        note_arg,
+    ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_stdout_pipe_is_handled_for_clap_help() {
+    assert_closed_stdout_exits_with_sigpipe(&["apply", "--help"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_stderr_pipe_does_not_panic_while_reporting_cli_error() {
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
+        .arg("not-a-command")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(141));
 }
 
 #[test]
