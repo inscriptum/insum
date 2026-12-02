@@ -188,7 +188,7 @@ enum Command {
         #[arg(long)]
         cursor: Option<String>,
     },
-    /// Read-only structural validation.
+    /// Read-only validation; reports the schema source and validation level.
     Validate {
         /// Turn warnings into errors.
         #[arg(long)]

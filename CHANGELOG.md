@@ -5,6 +5,19 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- `insum validate` now reports the runtime schema path even when that
+  artifact cannot be loaded, warns on manifest entries with missing payloads
+  as `MANIFEST_DANGLING_REF`, and documents the per-file vault walk-up rule.
+- Structural validation using only the bundled fallback now reports
+  `SCHEMA_NOT_APPLIED`; `--strict` promotes that downgrade warning to error.
+- Validation level remains tied to the resolved artifact; unrelated archive
+  entries do not select a schema.
+- Audited the plugin's current generated schema against runtime artifacts and
+  the bundled snapshot; all schema fields and the fingerprint match. Their
+  plugin versions differ, but that metadata is intentionally outside the hash.
+
 ### Documentation
 
 - `insum apply --help` now documents the package envelope and JSON shapes for

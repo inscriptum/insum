@@ -16,8 +16,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use insum_core::pmschema::PmSchema;
-use insum_core::schema::{ResolvedSchema, SchemaSource, resolve};
-use insum_core::{Limits, UmError};
+use insum_core::schema::{ResolvedSchema, SchemaSource, find_plugin_artifact, resolve};
+use insum_core::{Limits, UmContainer, UmError};
 
 use crate::support::{Revs, collect_files, error_value, read_notes, render_path};
 
@@ -46,27 +46,40 @@ pub fn run(
     // The reported level is the weakest level actually applied: a single
     // structurally-validated file keeps the whole report honest.
     let mut all_schema = true;
+    // Runtime artifacts are looked up once per parent directory; the
+    // compiled parity schema is reused across files (keyed by artifact path).
+    let mut runtime_cache: HashMap<PathBuf, Option<Result<Arc<ResolvedSchema>, UmError>>> =
+        HashMap::new();
+    let mut pm_cache: HashMap<PathBuf, Arc<PmSchema>> = HashMap::new();
+    let mut explicit_pm: Option<Arc<PmSchema>> = None;
 
-    // locations that could not be enumerated lower the result
+    // Locations that could not be enumerated lower the result, but still
+    // report the artifact decision and its provenance.
     for walk_error in &walk_errors {
         all_valid = false;
         all_schema = false;
-        file_results.push(json!({
+        let file_schema = file_schema(
+            Path::new(&walk_error.path),
+            explicit.as_ref(),
+            &mut runtime_cache,
+            &mut pm_cache,
+            &mut explicit_pm,
+            limits,
+        );
+        let mut result = json!({
             "path": walk_error.path,
             "valid": false,
             "validation_level": "structural",
             "notes": [],
             "errors": [{"code": "IO_ERROR", "message": walk_error.message}],
-            "warnings": [],
-        }));
+            "warnings": file_schema.warnings,
+        });
+        if let Some(info) = file_schema.info {
+            result["schema"] = info;
+        }
+        promote_warnings(&mut result, strict);
+        file_results.push(result);
     }
-
-    // runtime artifacts are looked up once per parent directory; the
-    // compiled parity schema is reused across files (keyed by artifact path)
-    let mut runtime_cache: HashMap<PathBuf, Option<Result<Arc<ResolvedSchema>, UmError>>> =
-        HashMap::new();
-    let mut pm_cache: HashMap<PathBuf, Arc<PmSchema>> = HashMap::new();
-    let mut explicit_pm: Option<Arc<PmSchema>> = None;
 
     for file in &files {
         let rendered = render_path(file);
@@ -95,24 +108,14 @@ pub fn run(
                 if let Some(info) = file_schema.info {
                     file_json["schema"] = info;
                 }
-                if !file_schema.warnings.is_empty() {
-                    // §6.6: --strict turns every warning into an error —
-                    // artifact configuration warnings included.
-                    if strict {
-                        let mut errors = file_schema.warnings;
-                        if let Some(existing) = file_json["errors"].as_array() {
-                            errors.extend(existing.iter().cloned());
-                        }
-                        file_json["errors"] = json!(errors);
-                        file_json["valid"] = json!(false);
-                    } else {
-                        let mut warnings = file_schema.warnings;
-                        if let Some(existing) = file_json["warnings"].as_array() {
-                            warnings.extend(existing.iter().cloned());
-                        }
-                        file_json["warnings"] = json!(warnings);
-                    }
+                if let Some(existing) = file_json["warnings"].as_array() {
+                    let mut warnings = file_schema.warnings;
+                    warnings.extend(existing.iter().cloned());
+                    file_json["warnings"] = json!(warnings);
+                } else if !file_schema.warnings.is_empty() {
+                    file_json["warnings"] = json!(file_schema.warnings);
                 }
+                promote_warnings(&mut file_json, strict);
                 if file_json["valid"] != json!(true) {
                     all_valid = false;
                 }
@@ -121,14 +124,19 @@ pub fn run(
             Err(err) => {
                 all_valid = false;
                 all_schema = false;
-                file_results.push(json!({
+                let mut result = json!({
                     "path": rendered,
                     "valid": false,
                     "validation_level": "structural",
                     "notes": [],
                     "errors": [error_value(&err)],
-                    "warnings": [],
-                }));
+                    "warnings": file_schema.warnings,
+                });
+                if let Some(info) = file_schema.info {
+                    result["schema"] = info;
+                }
+                promote_warnings(&mut result, strict);
+                file_results.push(result);
             }
         }
     }
@@ -254,7 +262,10 @@ fn file_schema(
             pm: None,
             addressable: None,
             info: Some(info_of(&resolved)),
-            warnings: Vec::new(),
+            warnings: vec![json!({
+                "code": "SCHEMA_NOT_APPLIED",
+                "message": "only the bundled fallback schema is available; validation is structural",
+            })],
         },
         Ok(resolved) if !resolved.hash_verified => FileSchema {
             level: "structural",
@@ -312,7 +323,19 @@ fn file_schema(
             level: "structural",
             pm: None,
             addressable: None,
-            info: None,
+            info: find_plugin_artifact(file.parent().unwrap_or_else(|| Path::new("."))).map(
+                |path| {
+                    json!({
+                        "source": "plugin-runtime",
+                        "source_path": path.display().to_string(),
+                        "schema_version": null,
+                        "plugin_version": null,
+                        "schema_hash": null,
+                        "hash_verified": false,
+                        "validation_capability": null,
+                    })
+                },
+            ),
             warnings: vec![json!({
                 "code": err.code.as_str(),
                 "message": format!("runtime schema artifact could not be used: {}", err.message),
@@ -328,6 +351,9 @@ fn validate_file(
     addressable: Option<&std::collections::BTreeSet<String>>,
     limits: &Limits,
 ) -> Result<Value, UmError> {
+    if path.extension().and_then(|ext| ext.to_str()) == Some("um") {
+        return validate_um_file(path, strict, pm, addressable, limits);
+    }
     let views = read_notes(path, None, limits, Revs::Skip)?.views;
     let mut notes = Vec::new();
     let mut file_valid = true;
@@ -376,6 +402,73 @@ fn validate_file(
     }))
 }
 
+fn validate_um_file(
+    path: &Path,
+    strict: bool,
+    pm: Option<&PmSchema>,
+    addressable: Option<&std::collections::BTreeSet<String>>,
+    limits: &Limits,
+) -> Result<Value, UmError> {
+    let mut container = UmContainer::open(path, limits)?;
+    let mut notes = Vec::new();
+    let mut file_valid = true;
+    let descriptors: Vec<_> = container.notes_in_order().into_iter().cloned().collect();
+    for descriptor in descriptors {
+        let note = match container.read_note(&descriptor, limits) {
+            Ok(note) => note,
+            Err(err) if err.code.as_str() == "NOTE_FILE_MISSING" => {
+                let diagnostic = json!({
+                    "code": "MANIFEST_DANGLING_REF",
+                    "message": format!("manifest entry {:?} refers to missing payload {:?}", descriptor.id, descriptor.path),
+                });
+                if strict {
+                    file_valid = false;
+                    notes.push(json!({"id": descriptor.id, "valid": false, "errors": [diagnostic], "warnings": []}));
+                } else {
+                    notes.push(json!({"id": descriptor.id, "valid": true, "errors": [], "warnings": [diagnostic]}));
+                }
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+        let validation = insum_core::validate_note_doc_with_schema(
+            &note.doc,
+            descriptor.block_ids_enabled()
+                || note
+                    .features
+                    .as_ref()
+                    .and_then(|f| f.get("block_ids"))
+                    .and_then(Value::as_u64)
+                    == Some(1),
+            limits,
+            pm,
+            addressable,
+        )?;
+        let valid = validation.valid() && (!strict || validation.warnings.is_empty());
+        if !valid {
+            file_valid = false;
+        }
+        let (errors, warnings) = if strict {
+            (
+                warnings_as_errors(&validation.warnings)
+                    .into_iter()
+                    .chain(diagnostics(&validation.errors))
+                    .collect::<Vec<_>>(),
+                Vec::new(),
+            )
+        } else {
+            (
+                diagnostics(&validation.errors),
+                diagnostics(&validation.warnings),
+            )
+        };
+        notes.push(
+            json!({"id": descriptor.id, "valid": valid, "errors": errors, "warnings": warnings}),
+        );
+    }
+    Ok(json!({"valid": file_valid, "notes": notes, "errors": [], "warnings": []}))
+}
+
 fn warnings_as_errors(warnings: &[insum_core::Diag]) -> Vec<Value> {
     warnings
         .iter()
@@ -386,6 +479,23 @@ fn warnings_as_errors(warnings: &[insum_core::Diag]) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+fn promote_warnings(result: &mut Value, strict: bool) {
+    if !strict {
+        return;
+    }
+    let Some(warnings) = result["warnings"].as_array() else {
+        return;
+    };
+    if warnings.is_empty() {
+        return;
+    }
+    let mut errors = result["errors"].as_array().cloned().unwrap_or_default();
+    errors.extend(warnings.iter().cloned());
+    result["errors"] = json!(errors);
+    result["warnings"] = json!([]);
+    result["valid"] = json!(false);
 }
 
 fn diagnostics(diags: &[insum_core::Diag]) -> Vec<Value> {

@@ -96,10 +96,23 @@ one); an unknown type fails with exit 6 and lists the available types.
 
 `insum validate` reports `validation_level` per file and for the whole run:
 
+Schema selection for `validate` is per input file: explicit `--schema`
+applies to every file; otherwise the CLI walks upward from each file for
+`.obsidian/plugins/inscriptum/schema.json`, stopping at the repository
+boundary, then reports the bundled fallback. The response's `schema` object
+identifies `source`, `source_path`, hash, plugin version and validation
+capability for every file whenever an artifact is available. This means the
+same bytes can receive different levels when validated inside and outside a
+vault; pin the artifact with `--schema` for location-independent comparisons.
+If a runtime artifact is found but cannot be loaded, its path is still
+reported and a warning explains why validation stayed structural. In
+particular, structural validity does not imply schema validation.
+
 - `structural` — container, manifest, note JSON structure, limits, ID rules
   for documents marked `features.block_ids`. Applied whenever no verified
-  applicable artifact is found; the bundled fallback is labeled in the
-  report but never lifts the level.
+  applicable runtime artifact is found; the bundled fallback is labeled in
+  the report but never lifts the level. Its presence is accompanied by a
+  `SCHEMA_NOT_APPLIED` warning, promoted by `--strict`.
 - `schema` — additionally, the document is validated with
   ProseMirror-parity semantics derived from the artifact (proven by the
   differential corpus): content expressions per node type, children's marks
@@ -119,6 +132,24 @@ one); an unknown type fails with exit 6 and lists the available types.
 `full` is never claimed by this release: it is reserved for validation proven
  by the differential test corpus. With `--strict` every warning becomes an
 error, including artifact configuration warnings (`SCHEMA_MISMATCH`).
+Manifest descriptors whose payload entry is absent are reported as
+`MANIFEST_DANGLING_REF` warnings; `--strict` promotes them to errors. Other
+unreferenced archive entries do not change the validation level.
+
+The compatibility audit on 2026-12-02 compared the plugin generator's
+current 0.19.0 output, the plugin workspace and dev-vault runtime artifacts
+(both 0.18.0), and the bundled 0.14.1 snapshot. All had schema version 1, hash
+`sha256:05ee561d1c02d6441863ba1e9bdcd42e456a6f963f7871aee3b1b72b08dbee96`,
+26 nodes, 10 marks and `validation_capability: partial`; the audited schema
+fields (node and mark definitions included) matched exactly. The only
+metadata difference was `plugin_version`, excluded from `schema_hash` by
+contract. This is an audit result, not a CI dependency on a sibling plugin
+checkout: generate a candidate with the plugin's schema artifact generator
+and pass it as the first argument to
+`node schema-tests/generator/generator.ts /path/to/schema.json` for
+differential corpus generation. Keep the bundled artifact unchanged
+while its schema fingerprint remains equal; when schema fields change,
+refresh it from the generated runtime artifact and review the corpus diff.
 
 ## Output conventions
 

@@ -240,6 +240,47 @@ fn validate_stays_structural_outside_a_vault() {
     assert_eq!(file["validation_level"], "structural");
     // the fallback is consulted and labeled, but lifts nothing
     assert_eq!(file["schema"]["source"], "bundled-fallback");
+    assert_eq!(file["warnings"][0]["code"], "SCHEMA_NOT_APPLIED");
+    let strict = insum()
+        .arg("validate")
+        .arg("--strict")
+        .arg(&um)
+        .output()
+        .unwrap();
+    let strict: Value = serde_json::from_slice(&strict.stdout).unwrap();
+    assert_eq!(strict["files"][0]["valid"], false);
+    assert_eq!(strict["files"][0]["warnings"], json!([]));
+    assert_eq!(
+        strict["files"][0]["errors"][0]["code"],
+        "SCHEMA_NOT_APPLIED"
+    );
+}
+
+#[test]
+fn validate_retains_provenance_and_warnings_on_file_and_walk_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let malformed = dir.path().join("broken.note");
+    std::fs::write(&malformed, b"{").unwrap();
+    let broken = insum().arg("validate").arg(&malformed).output().unwrap();
+    let broken: Value = serde_json::from_slice(&broken.stdout).unwrap();
+    assert_eq!(broken["files"][0]["validation_level"], "structural");
+    assert_eq!(broken["files"][0]["schema"]["source"], "bundled-fallback");
+    assert_eq!(
+        broken["files"][0]["warnings"][0]["code"],
+        "SCHEMA_NOT_APPLIED"
+    );
+    assert!(!broken["files"][0]["errors"].as_array().unwrap().is_empty());
+
+    let unrelated = dir.path().join("unrelated.txt");
+    std::fs::write(&unrelated, "not a note").unwrap();
+    let walk = insum().arg("validate").arg(&unrelated).output().unwrap();
+    let walk: Value = serde_json::from_slice(&walk.stdout).unwrap();
+    assert_eq!(walk["files"][0]["schema"]["source"], "bundled-fallback");
+    assert_eq!(walk["files"][0]["validation_level"], "structural");
+    assert_eq!(
+        walk["files"][0]["warnings"][0]["code"],
+        "SCHEMA_NOT_APPLIED"
+    );
 }
 
 #[test]
@@ -264,6 +305,127 @@ fn validate_finds_vault_artifact_by_walking_up() {
     let file = &value["files"][0];
     assert_eq!(file["schema"]["source"], "plugin-runtime");
     assert_eq!(file["schema"]["hash_verified"], true);
+}
+
+#[test]
+fn validate_reports_source_and_level_for_identical_bytes_across_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    let plugin_dir = dir.path().join(".obsidian/plugins/inscriptum");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+    std::fs::write(
+        plugin_dir.join("schema.json"),
+        serde_json::to_vec(&fixture_artifact()).unwrap(),
+    )
+    .unwrap();
+    let in_vault = fixture_um(dir.path());
+    let outside_dir = tempfile::tempdir().unwrap();
+    let outside = outside_dir.path().join("same.um");
+    std::fs::copy(&in_vault, &outside).unwrap();
+    assert_eq!(
+        std::fs::read(&in_vault).unwrap(),
+        std::fs::read(&outside).unwrap()
+    );
+    let vault = insum().arg("validate").arg(&in_vault).output().unwrap();
+    let external = insum().arg("validate").arg(&outside).output().unwrap();
+    let vault: Value = serde_json::from_slice(&vault.stdout).unwrap();
+    let external: Value = serde_json::from_slice(&external.stdout).unwrap();
+    assert_eq!(vault["files"][0]["validation_level"], "schema");
+    assert_eq!(vault["files"][0]["schema"]["source"], "plugin-runtime");
+    assert_eq!(external["files"][0]["validation_level"], "structural");
+    assert_eq!(external["files"][0]["schema"]["source"], "bundled-fallback");
+    let explicit_schema_dir = tempfile::tempdir().unwrap();
+    let explicit_schema = write_artifact(explicit_schema_dir.path(), "schema.json");
+    let pinned = insum()
+        .arg("validate")
+        .arg("--schema")
+        .arg(&explicit_schema)
+        .arg(&outside)
+        .output()
+        .unwrap();
+    let pinned: Value = serde_json::from_slice(&pinned.stdout).unwrap();
+    assert_eq!(pinned["files"][0]["validation_level"], "schema");
+    assert_eq!(pinned["files"][0]["schema"]["source"], "explicit");
+}
+
+#[test]
+fn validate_ignores_unreferenced_payloads_when_choosing_the_level() {
+    use std::io::{Read, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let plugin_dir = dir.path().join(".obsidian/plugins/inscriptum");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+    std::fs::write(
+        plugin_dir.join("schema.json"),
+        serde_json::to_vec(&fixture_artifact()).unwrap(),
+    )
+    .unwrap();
+    let source = fixture_um(dir.path());
+    let target = dir.path().join("with-stray-entry.um");
+    let source_file = std::fs::File::open(&source).unwrap();
+    let mut source_zip = zip::ZipArchive::new(source_file).unwrap();
+    let target_file = std::fs::File::create(&target).unwrap();
+    let mut target_zip = zip::ZipWriter::new(target_file);
+    for index in 0..source_zip.len() {
+        let mut entry = source_zip.by_index(index).unwrap();
+        let name = entry.name().unwrap().to_string();
+        let mut contents = Vec::new();
+        entry.read_to_end(&mut contents).unwrap();
+        target_zip
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        target_zip.write_all(&contents).unwrap();
+    }
+    target_zip
+        .start_file(
+            "notes/unreferenced.json",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    target_zip.write_all(b"{}").unwrap();
+    target_zip.finish().unwrap();
+    let baseline_output = insum().arg("validate").arg(&source).output().unwrap();
+    let output = insum().arg("validate").arg(&target).output().unwrap();
+    let baseline: Value = serde_json::from_slice(&baseline_output.stdout).unwrap();
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(baseline["files"][0]["validation_level"], "schema");
+    assert_eq!(baseline["files"][0]["valid"], value["files"][0]["valid"]);
+    assert_eq!(value["files"][0]["validation_level"], "schema");
+    assert_eq!(value["files"][0]["schema"]["source"], "plugin-runtime");
+}
+
+#[test]
+fn validate_reports_dangling_manifest_payload_as_warning() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dangling.um");
+    let manifest = json!({"format":"um","version":1,"type":"notepad","notes":[{"id":"01TESTNOTE000000000000000","path":"notes/01TESTNOTE000000000000000.json","order":0,"title":"T"}]});
+    let file = std::fs::File::create(&path).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(&serde_json::to_vec(&manifest).unwrap())
+        .unwrap();
+    zip.finish().unwrap();
+    let output = insum().arg("validate").arg(&path).output().unwrap();
+    assert!(output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["files"][0]["valid"], true);
+    assert_eq!(
+        value["files"][0]["notes"][0]["warnings"][0]["code"],
+        "MANIFEST_DANGLING_REF"
+    );
+    let strict = insum()
+        .arg("validate")
+        .arg("--strict")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let strict: Value = serde_json::from_slice(&strict.stdout).unwrap();
+    assert_eq!(strict["files"][0]["valid"], false);
+    assert_eq!(strict["files"][0]["notes"][0]["warnings"], json!([]));
+    assert_eq!(
+        strict["files"][0]["notes"][0]["errors"][0]["code"],
+        "MANIFEST_DANGLING_REF"
+    );
 }
 
 #[test]
@@ -547,6 +709,11 @@ fn validate_keeps_the_registry_code_of_an_unusable_runtime_artifact() {
         "LIMIT_EXCEEDED",
         "{}",
         String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(file["schema"]["source"], "plugin-runtime");
+    assert_eq!(
+        file["schema"]["source_path"],
+        plugin_dir.join("schema.json").to_string_lossy().as_ref()
     );
 }
 
