@@ -7,6 +7,8 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- `insum read --format annotated` no longer repeats the base list marker for a table cell whose content begins with a list; nested list markers remain visible. Cells beginning with paragraphs and ordinary tables keep their existing output.
+
 - `insum migrate-ids --note` now uses the shared note selector: an exact ULID
   or exact title resolves consistently with read commands, ambiguous titles
   report candidate IDs, and only selected verified pages receive the

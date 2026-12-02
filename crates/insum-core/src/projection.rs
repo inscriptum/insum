@@ -317,11 +317,17 @@ impl Projection {
                         }
                         cell_out.push_str(&self.pointer_anchor(&cell.pointer, false));
                         let mut paragraph_seen = false;
-                        for grandchild in children_of
+                        let cell_children = children_of
                             .get(cell.pointer.as_str())
                             .map(Vec::as_slice)
-                            .unwrap_or(&[])
-                        {
+                            .unwrap_or(&[]);
+                        let begins_with_list = cell_children.first().is_some_and(|child| {
+                            matches!(
+                                child.node_type.as_str(),
+                                "bulletList" | "taskList" | "orderedList"
+                            )
+                        });
+                        for (child_index, grandchild) in cell_children.iter().enumerate() {
                             // W-05: paragraphs are separated (the old
                             // renderer joined them with a space)
                             if paragraph_seen {
@@ -333,11 +339,24 @@ impl Projection {
                                 cell_out.push_str(&self.render_inline_nodes(grandchild, doc));
                             } else {
                                 cell_out.push_str(&self.pointer_anchor(&grandchild.pointer, false));
-                                cell_out.push_str(&self.cell_child_inline(
-                                    grandchild,
-                                    doc,
-                                    children_of,
-                                ));
+                                let content = self.cell_child_inline(grandchild, doc, children_of);
+                                // A markdown table cell already has a base `-`
+                                // in the old inline list shape. Remove that
+                                // prefix only when the cell itself begins with
+                                // a list; mixed paragraph/list cells retain it.
+                                if self.anchors
+                                    && begins_with_list
+                                    && child_index == 0
+                                    && matches!(
+                                        grandchild.node_type.as_str(),
+                                        "bulletList" | "taskList" | "orderedList"
+                                    )
+                                {
+                                    cell_out
+                                        .push_str(content.strip_prefix("- ").unwrap_or(&content));
+                                } else {
+                                    cell_out.push_str(&content);
+                                }
                             }
                         }
                         if cell_out.trim().is_empty() {
@@ -850,10 +869,64 @@ mod tests {
             ]}),
         ]});
         let compact = render(&doc, false);
-        // the paragraph goes through the inline projection; the flattened
-        // list keeps the annotated cell shape (base indent + item marker)
+        // A paragraph preceding a list keeps its historical base marker.
         assert!(compact.contains("| с **акцентом** - - пункт |\n"));
         assert!(!compact.contains("<!--"));
+    }
+
+    #[test]
+    fn table_cell_starting_with_nested_list_has_single_base_marker_removed() {
+        let doc = json!({ "type": "noteDoc", "content": [
+            json!({"type": "table", "content": [
+                json!({"type": "tableRow", "content": [
+                    json!({"type": "tableCell", "content": [
+                        json!({"type": "bulletList", "content": [
+                            json!({"type": "listItem", "content": [
+                                paragraph(&[text("пункт")]),
+                                json!({"type": "bulletList", "content": [
+                                    json!({"type": "listItem", "content": [paragraph(&[text("вложенный")])]}),
+                                ]}),
+                            ]}),
+                        ]}),
+                    ]}),
+                ]}),
+            ]}),
+        ]});
+        let annotated = render(&doc, true);
+        assert!(
+            annotated.contains("- пункт<br>-   - вложенный"),
+            "{annotated}"
+        );
+        assert!(!annotated.contains("| - - пункт"));
+    }
+
+    #[test]
+    fn only_annotated_table_lists_drop_the_base_marker() {
+        let doc = json!({ "type": "noteDoc", "content": [
+            json!({"type": "table", "content": [
+                json!({"type": "tableRow", "content": [
+                    json!({"type": "tableCell", "content": [json!({"type": "bulletList", "content": [json!({"type": "listItem", "content": [paragraph(&[text("bullet")])]})]})]}),
+                    json!({"type": "tableCell", "content": [json!({"type": "orderedList", "content": [json!({"type": "listItem", "content": [paragraph(&[text("ordered")])]})]})]}),
+                    json!({"type": "tableCell", "content": [json!({"type": "taskList", "content": [json!({"type": "listItem", "attrs": {"checked": true}, "content": [paragraph(&[text("task")])]})]})]}),
+                ]}),
+            ]}),
+        ]});
+
+        let annotated = render(&doc, true);
+        assert!(annotated.contains("- bullet"));
+        assert!(annotated.contains("1. ordered"));
+        assert!(annotated.contains("[x] task"));
+        assert!(!annotated.contains("- - bullet"));
+        assert!(!annotated.contains("- 1. ordered"));
+        assert!(!annotated.contains("- [x] task"));
+
+        // Compact keeps its established bytes because this format shares
+        // the renderer but is outside the annotated-only change.
+        let compact = render(&doc, false);
+        assert!(
+            compact.contains("| - - bullet | - 1. ordered | - [x] task |\n"),
+            "{compact}"
+        );
     }
 
     #[test]
