@@ -225,17 +225,32 @@ enum Command {
     },
     /// Addressed write of blocks by ID with a revision CAS (stage D; §8).
     ///
-    /// Operations: replace, delete, insert_before, insert_after,
-    /// append_child, set_attrs, replace_content — plus the state
-    /// operations: set_property (upsert a noteProperty row of the title
-    /// page by name, text-only value), set_table_cell (write one cell by
-    /// table ID + row/column address) and upsert_table_row (insert or
-    /// update a row by key columns; `match` is optional — without it the
-    /// operation always inserts, `position` is "top" or "bottom", default
-    /// "bottom"). IDs are managed by the CLI: new addressable blocks
-    /// receive IDs at commit (`created_ids`), existing blocks the
-    /// operations rewrite in place keep theirs and are reported in
-    /// `changed_ids`.
+    /// The JSON package has `api_version: 1`, `base_note_rev` (a full
+    /// `sha256:` revision), `operations`, and `note_id` for a .um container
+    /// (absent or null for a .note file):
+    /// ```json
+    /// {"api_version":1,"note_id":"<ULID>","base_note_rev":"sha256:<64-hex>","operations":[
+    ///   {"op":"replace","id":"<block-id>","node":{"type":"paragraph","attrs":{},"content":[]}},
+    ///   {"op":"delete","id":"<block-id>"},
+    ///   {"op":"insert_before","id":"<block-id>","nodes":[{"type":"paragraph","attrs":{},"content":[]}]},
+    ///   {"op":"insert_after","id":"<block-id>","nodes":[{"type":"paragraph","attrs":{},"content":[]}]},
+    ///   {"op":"append_child","parent_id":null,"nodes":[{"type":"paragraph","attrs":{},"content":[]}]},
+    ///   {"op":"set_attrs","id":"<block-id>","set":{"level":3},"unset":[]},
+    ///   {"op":"replace_content","id":"<block-id>","content":[{"type":"text","text":"Hello"}]},
+    ///   {"op":"set_property","name":"state","value":"done"},
+    ///   {"op":"set_table_cell","id":"<table-id>","row":{"id":"<row-id>"},"column":{"name":"Status"},"value":"done"},
+    ///   {"op":"upsert_table_row","id":"<table-id>","match":{"Name":"task"},"row":{"Status":"done"},"position":"bottom"}
+    /// ]}
+    /// ```
+    /// `append_child` may use a block `parent_id` or null/the omitted field
+    /// for the document root. `set_table_cell` row is `{"id":"<row-id>"}`
+    /// or `{"where":{"<column>":"<text>"}}`; column is
+    /// `{"id":"<header-cell-id>"}` or `{"name":"<header text>"}`.
+    /// `upsert_table_row.match` is optional (without it, always insert);
+    /// `position` is `top` or `bottom` and defaults to `bottom`. State values
+    /// are text-only in v1. `set_text` and `move` are not supported. IDs are
+    /// managed by the CLI: new addressable blocks receive IDs at commit
+    /// (`created_ids`); rewritten existing blocks retain IDs (`changed_ids`).
     ///
     /// For append_child, use `parent_id` for a container block or
     /// `parent_id: null` for the document root. To insert beside an

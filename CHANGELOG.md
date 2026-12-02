@@ -5,6 +5,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Documentation
+
+- `insum apply --help` now documents the package envelope and JSON shapes for
+  every operation, including the three state operations.
+
 ### Fixed
 
 - `insum apply` now rejects `append_child` packages that use `id` instead

@@ -49,6 +49,30 @@ fn help_outputs_text_and_exits_zero() {
 }
 
 #[test]
+fn apply_help_documents_package_envelope_and_state_operation_shapes() {
+    let output = insum().args(["apply", "--help"]).output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    for fragment in [
+        "api_version",
+        "base_note_rev",
+        "note_id",
+        "\"operations\"",
+        "\"op\":\"set_property\"",
+        "\"op\":\"set_table_cell\"",
+        "\"where\"",
+        "\"op\":\"upsert_table_row\"",
+        "\"match\"",
+        "\"position\"",
+    ] {
+        assert!(
+            stdout.contains(fragment),
+            "apply help must include {fragment:?}"
+        );
+    }
+}
+
+#[test]
 fn no_arguments_print_help_and_exit_zero() {
     let output = insum().output().unwrap();
     assert!(output.status.success());
