@@ -7,6 +7,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- Added `FILE_NOT_FOUND` (exit 3) for initially absent `.um` and `.note`
+  inputs. `READ_TORN` remains for containers that disappear after being
+  found, or whose contents are empty or truncated.
+
 - `insum validate` now reports the runtime schema path even when that
   artifact cannot be loaded, warns on manifest entries with missing payloads
   as `MANIFEST_DANGLING_REF`, and documents the per-file vault walk-up rule.
@@ -193,22 +197,20 @@ Format — Keep a Changelog; versioning — SemVer.
   `pointer`; manifest-faithful attribution (including the foreign
   descriptor-path data class) is pinned by test — audit outcome for the
   cli-feedback `search-note-attribution-flake` report.
-- `READ_TORN` error code (exit 4): an absent, empty, or cut-off `.um`
-  container (and an absent or empty `.note`) answers a single speaking
+- `READ_TORN` error code (exit 4): an `.um` container that disappears after
+  being found, is empty, or is cut off (and an empty `.note`) answers a single speaking
   diagnosis from every reading command (`ls`, `tree`, `block get`, `read`,
   `search`, `validate`) with a machine-readable `cause`
   (`absent`/`empty`/`truncated`) and a retry hint, instead of the
   misleading `NOTE_NOT_FOUND` (or a bare `NOT_A_ZIP`) the non-atomic
   rewrites of um-build produced. A `.note` with torn JSON content still
   answers `NOTE_JSON_INVALID` — a JSON document has no signature to detect
-  truncation. `history` is intentionally exempt: it reads git, not the
-  live container bytes, and keeps its reviewed absent-path contract.
-  `search`/`validate` split the new code by how the file was reached: a
-  container named explicitly on the command line and found absent fails
-  the whole command with `READ_TORN` (exit 4 — a named input is never
-  silently dropped), while torn files discovered by walking a directory
-  fold into the existing per-file `skipped`/`files[]` entries and lower
-  `complete`; error entries in those reports now carry `details` too.
+  truncation. `history` continues reading git history for deleted files;
+  an absent path with no matching history returns `FILE_NOT_FOUND`.
+  `search`/`validate` return `FILE_NOT_FOUND` for initially missing named
+  inputs, while files that disappear after discovery remain `READ_TORN`;
+  best-effort commands fold per-file failures into `skipped`/`files[]` and
+  lower `complete`.
 - Differential TS×Rust corpus (§4.8): a TypeScript harness builds a real
   prosemirror-model Schema from the artifact and records its verdicts for
   122 documents (valid compositions, targeted mutations, unknown types,

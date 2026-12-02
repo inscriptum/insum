@@ -1,7 +1,9 @@
 //! Exact state queries over property rows and table cells.
 use std::path::PathBuf;
 
-use crate::support::{Revs, collect_files, read_notes, render_path};
+use crate::support::{
+    Revs, after_discovery_error, collect_files, error_value, read_notes, render_path,
+};
 use insum_core::{ColumnLookup, ErrorCode, Limits, UmError, collect_properties, tables};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -97,9 +99,10 @@ pub fn run(options: &QueryOptions<'_>, limits: &Limits) -> Result<Value, UmError
         let source = match read_notes(&file, None, limits, Revs::Compute) {
             Ok(s) => s,
             Err(e) => {
+                let e = after_discovery_error(&file, e);
                 snapshot.update(render_path(&file).as_bytes());
                 snapshot.update(e.code.as_str().as_bytes());
-                skipped.push(json!({"path":render_path(&file),"error":{"code":e.code.as_str(),"message":e.message}}));
+                skipped.push(json!({"path":render_path(&file),"error":error_value(&e)}));
                 continue;
             }
         };
@@ -489,5 +492,17 @@ mod tests {
         let offset = parse_cursor_offset(&json!({"o":2})).unwrap();
         assert!(validate_cursor_offset(offset, 2).is_err());
         assert!(validate_cursor_offset(offset, 3).is_ok());
+    }
+
+    #[test]
+    fn skipped_disappeared_file_keeps_torn_hint_and_cause() {
+        let err = after_discovery_error(
+            std::path::Path::new("gone.um"),
+            UmError::new(ErrorCode::FileNotFound, "file not found"),
+        );
+        let rendered = error_value(&err);
+        assert_eq!(rendered["code"], "READ_TORN");
+        assert!(rendered["hint"].is_string());
+        assert_eq!(rendered["details"]["cause"], "absent");
     }
 }

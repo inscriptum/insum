@@ -12,12 +12,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use insum_core::container::{argument_stat_error, peek_um_manifest};
+use insum_core::container::{
+    argument_stat_error, classify_extension, peek_um_manifest, torn_error,
+};
 use insum_core::{
     ErrorCode, Limits, NoteDescriptor, NoteFile, UmContainer, UmError, collect_properties,
 };
 
-use crate::support::{error_value, hidden_below, mtime_iso, render_path};
+use crate::support::{after_discovery_error, error_value, hidden_below, mtime_iso, render_path};
 
 pub fn run(
     path: Option<String>,
@@ -102,6 +104,20 @@ fn list_directory(
             continue; // traversal only reports.um/.note
         };
 
+        if let Err(err) = &file_metadata
+            && err.kind() == std::io::ErrorKind::NotFound
+        {
+            let error = post_discovery_stat_error(&path, std::io::Error::from(err.kind()));
+            entries.push(json!({
+                "path": rendered,
+                "kind": "invalid",
+                "bytes": 0,
+                "mtime": Value::Null,
+                "error": error_value(&error),
+            }));
+            continue;
+        }
+
         let result = match kind {
             "notebook" if deep(with_properties, with_rev) => notebook_entry_deep(
                 &path,
@@ -138,7 +154,8 @@ fn list_directory(
                 "bytes": bytes,
                 "mtime": mtime_json(&file_metadata),
             })),
-        };
+        }
+        .map_err(|err| after_discovery_error(&path, err));
 
         match result {
             Ok(entry) => entries.push(entry),
@@ -293,12 +310,7 @@ fn list_file(
     limits: &Limits,
 ) -> Result<Value, UmError> {
     let rendered = render_path(path);
-    let metadata = std::fs::metadata(path).map_err(|err| {
-        UmError::new(
-            ErrorCode::IoError,
-            format!("cannot stat {}: {err}", path.display()),
-        )
-    })?;
+    let metadata = std::fs::metadata(path).map_err(|err| post_discovery_stat_error(path, err))?;
     let bytes = metadata.len();
     let mtime = mtime_iso(&metadata)
         .map(Value::String)
@@ -367,6 +379,24 @@ fn list_file(
     }
 }
 
+/// `run` already statted this explicit path before dispatching to `list_file`.
+/// A missing container here is a disappearance race, not an initially absent
+/// argument; preserve READ_TORN while leaving other stat errors as I/O errors.
+fn post_discovery_stat_error(path: &Path, err: std::io::Error) -> UmError {
+    if err.kind() == std::io::ErrorKind::NotFound && classify_extension(path).is_some() {
+        torn_error(
+            "absent",
+            path,
+            "container file disappeared after it was found".to_owned(),
+        )
+    } else {
+        UmError::new(
+            ErrorCode::IoError,
+            format!("cannot stat {}: {err}", path.display()),
+        )
+    }
+}
+
 /// The descriptor list of a `.um` file listing, augmented with the opt-in
 /// `note_rev` (payload + descriptor per the revision rule) and the property
 /// summary; each payload is read exactly once. Unlike the directory
@@ -404,4 +434,24 @@ fn note_descriptors_deep(
         notes.push(value);
     }
     Ok(notes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_discovery_missing_container_is_read_torn_but_other_errors_stay_io() {
+        let path = Path::new("gone.um");
+        let missing =
+            post_discovery_stat_error(path, std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert_eq!(missing.code, ErrorCode::ReadTorn);
+        assert_eq!(missing.details.unwrap()["cause"], "absent");
+
+        let denied = post_discovery_stat_error(
+            path,
+            std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        );
+        assert_eq!(denied.code, ErrorCode::IoError);
+    }
 }

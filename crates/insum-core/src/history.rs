@@ -761,6 +761,16 @@ fn diff_note_sets(old: &RevisionNotes, new: &RevisionNotes) -> Vec<NoteDiff> {
 /// Collect the history of `file`: revisions newest-first, each with its
 /// per-note diff against the parent. A file outside a git repository or
 /// without history yields an empty list with an explicit warning.
+fn missing_history_path(path: &Path, context: &str) -> UmError {
+    UmError::new(
+        ErrorCode::FileNotFound,
+        format!("path not found: {}{context}", path.display()),
+    )
+    .with_hint(
+        "Check the file path. If the file was deleted, provide its committed path or restore it before requesting history.",
+    )
+}
+
 pub fn collect(
     file: &Path,
     note_filter: Option<&str>,
@@ -793,10 +803,7 @@ pub fn collect(
 
     let Some(repo) = locate_repo(file)? else {
         if file_absent {
-            return Err(UmError::new(
-                ErrorCode::PathNotFound,
-                format!("path not found: {}", file.display()),
-            ));
+            return Err(missing_history_path(file, ""));
         }
         return Ok(History {
             repo_root: String::new(),
@@ -821,10 +828,7 @@ pub fn collect(
     if file_absent && head_probe.is_err() {
         // G-03: an absent path in a repository with no commits never
         // existed — PATH_NOT_FOUND, not a soft empty history
-        return Err(UmError::new(
-            ErrorCode::PathNotFound,
-            format!("path not found: {}", file.display()),
-        ));
+        return Err(missing_history_path(file, ""));
     }
     if head_probe.is_err() {
         warnings.push(warning(
@@ -845,13 +849,7 @@ pub fn collect(
     let (listed, skipped) = list_revisions(&repo, limit + 1)?;
     if file_absent && listed.is_empty() {
         // G-03: no commit ever touched this path — it never existed
-        return Err(UmError::new(
-            ErrorCode::PathNotFound,
-            format!(
-                "path not found: {} (no commit touches this path)",
-                file.display()
-            ),
-        ));
+        return Err(missing_history_path(file, " (no commit touches this path)"));
     }
     if skipped > 0 {
         warnings.push(warning(
@@ -1313,10 +1311,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_is_path_not_found() {
+    fn missing_file_is_file_not_found() {
         let dir = tempfile::tempdir().unwrap();
         let err = collect(&dir.path().join("nope.um"), None, 20, &Limits::defaults()).unwrap_err();
-        assert_eq!(err.code, ErrorCode::PathNotFound);
+        assert_eq!(err.code, ErrorCode::FileNotFound);
+        assert!(err.hint.as_deref().unwrap().contains("Check the file path"));
     }
 
     #[test]
@@ -1675,10 +1674,9 @@ mod tests {
     }
 
     #[test]
-    fn absent_path_never_committed_is_path_not_found() {
-        // H-02/G-03: an absent working-copy path that NO commit ever
-        // touched is PATH_NOT_FOUND — "deleted" and "never existed" are
-        // distinguishable again
+    fn absent_path_never_committed_is_file_not_found() {
+        // An absent working-copy path that no commit touched is missing;
+        // deleted paths with git history retain their history response.
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "--quiet"]);
         git_in(dir.path(), &["config", "user.email", "test@insum"]);
@@ -1694,12 +1692,13 @@ mod tests {
             &Limits::defaults(),
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::PathNotFound);
+        assert_eq!(err.code, ErrorCode::FileNotFound);
+        assert!(err.hint.as_deref().unwrap().contains("Check the file path"));
         assert!(err.message.contains("no commit touches this path"));
     }
 
     #[test]
-    fn absent_path_in_a_repo_without_commits_is_path_not_found() {
+    fn absent_path_in_a_repo_without_commits_is_file_not_found() {
         // H-02/G-03 second branch: unborn HEAD + absent path
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "--quiet"]);
@@ -1710,7 +1709,7 @@ mod tests {
             &Limits::defaults(),
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::PathNotFound);
+        assert_eq!(err.code, ErrorCode::FileNotFound);
     }
 
     #[test]

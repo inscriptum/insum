@@ -381,7 +381,7 @@ fn read_bounded(path: &Path, limits: &Limits) -> Result<Vec<u8>, UmError> {
     // (macOS) and fails on others (Windows: PermissionDenied) — the
     // deterministic data-class verdict must not depend on open(2) behavior
     if std::fs::metadata(path)
-        .map_err(|err| path_error(path, err))?
+        .map_err(|err| initial_path_error(path, err))?
         .is_dir()
     {
         return Err(UmError::new(
@@ -529,7 +529,8 @@ fn limit_exceeded(message: String) -> UmError {
     UmError::new(ErrorCode::LimitExceeded, message)
 }
 
-/// READ_TORN — the container is absent, empty, or cut off mid-write.
+/// READ_TORN — the container disappeared after discovery, is empty, or was
+/// cut off mid-write.
 ///
 /// A reader hitting this is almost certainly racing a non-atomic writer
 /// (e.g. um-build removes the target and re-zips in place): the failure is
@@ -564,9 +565,7 @@ fn path_error(path: &Path, err: std::io::Error) -> UmError {
 }
 
 /// Classify a `stat` failure of a CLI path argument. An absent `.um`/`.note`
-/// is the same transient writer window the container readers report
-/// (READ_TORN, cause `absent`); anything else keeps the plain path
-/// diagnosis. Readers deliberately do NOT consult sidecar locks
+/// is a missing input. Readers deliberately do NOT consult sidecar locks
 /// (`insum_core::lock`): today no writer creates them (um-build is
 /// non-cooperative, `apply` is a later stage), a live lease does not make
 /// the on-disk state unreadable, and READ_TORN detection covers the
@@ -574,11 +573,11 @@ fn path_error(path: &Path, err: std::io::Error) -> UmError {
 pub fn argument_stat_error(path: &Path, err: &std::io::Error) -> UmError {
     if err.kind() == std::io::ErrorKind::NotFound {
         if classify_extension(path).is_some() {
-            torn_error(
-                "absent",
-                path,
-                "container file is absent (possibly being rewritten)".to_owned(),
+            UmError::new(
+                ErrorCode::FileNotFound,
+                format!("file not found: {}", path.display()),
             )
+            .with_hint("Check that the file path is correct and the file exists.")
         } else {
             UmError::new(
                 ErrorCode::PathNotFound,
@@ -638,12 +637,13 @@ fn classify_zip_open_error(path: &Path, err: zip::result::ZipError) -> UmError {
     }
 }
 
-/// Open a file and fail with READ_TORN when it is absent or empty. A
+/// Open a file and fail with FILE_NOT_FOUND when initially absent, or
+/// READ_TORN when it disappears after stat / is empty. A
 /// directory at a `.um` path is NOT_A_ZIP on every platform — a directory
 /// opens like a file on some (macOS) and fails on others (m-14): the
 /// verdict must not depend on open(2) behavior.
 fn open_non_empty(path: &Path) -> Result<(File, u64), UmError> {
-    let metadata = std::fs::metadata(path).map_err(|err| path_error(path, err))?;
+    let metadata = std::fs::metadata(path).map_err(|err| initial_path_error(path, err))?;
     if metadata.is_dir() {
         return Err(UmError::new(
             ErrorCode::NotAZip,
@@ -661,6 +661,18 @@ fn open_non_empty(path: &Path) -> Result<(File, u64), UmError> {
     }
     let file = File::open(path).map_err(|err| path_error(path, err))?;
     Ok((file, bytes))
+}
+
+fn initial_path_error(path: &Path, err: std::io::Error) -> UmError {
+    if err.kind() == std::io::ErrorKind::NotFound && classify_extension(path).is_some() {
+        UmError::new(
+            ErrorCode::FileNotFound,
+            format!("file not found: {}", path.display()),
+        )
+        .with_hint("Check that the file path is correct and the file exists.")
+    } else {
+        path_error(path, err)
+    }
 }
 
 /// A `.note` document opened for reading (legacy raw doc or envelope).
@@ -933,17 +945,32 @@ mod tests {
     }
 
     #[test]
-    fn absent_and_empty_report_read_torn() {
+    fn initial_absence_and_post_stat_disappearance_are_distinct() {
         let dir = scratch_dir("absent");
         let limits = Limits::defaults();
 
         let absent = dir.join("missing.um");
-        assert_torn(
-            UmContainer::open(&absent, &limits).map(|_| ()).unwrap_err(),
-            "absent",
+        assert_eq!(
+            UmContainer::open(&absent, &limits)
+                .map(|_| ())
+                .unwrap_err()
+                .code,
+            ErrorCode::FileNotFound
         );
+        assert_eq!(
+            peek_um_manifest(&absent, &limits).unwrap_err().code,
+            ErrorCode::FileNotFound
+        );
+
+        let vanished = dir.join("vanished.um");
+        std::fs::write(&vanished, b"present").unwrap();
+        let _baseline = std::fs::metadata(&vanished).unwrap();
+        std::fs::remove_file(&vanished).unwrap();
         assert_torn(
-            peek_um_manifest(&absent, &limits).map(|_| ()).unwrap_err(),
+            path_error(
+                &vanished,
+                std::io::Error::from(std::io::ErrorKind::NotFound),
+            ),
             "absent",
         );
 
@@ -955,11 +982,12 @@ mod tests {
         );
 
         let absent_note = dir.join("missing.note");
-        assert_torn(
+        assert_eq!(
             NoteFile::open(&absent_note, &limits, true)
                 .map(|_| ())
-                .unwrap_err(),
-            "absent",
+                .unwrap_err()
+                .code,
+            ErrorCode::FileNotFound
         );
 
         let empty_note = dir.join("empty.note");

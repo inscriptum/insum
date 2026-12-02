@@ -16,6 +16,7 @@ pub enum ErrorCode {
     Internal,
     // lookup
     PathNotFound,
+    FileNotFound,
     NoteNotFound,
     BlockNotFound,
     PointerNotFound,
@@ -69,6 +70,7 @@ impl ErrorCode {
             ErrorCode::IoError => "IO_ERROR",
             ErrorCode::Internal => "INTERNAL",
             ErrorCode::PathNotFound => "PATH_NOT_FOUND",
+            ErrorCode::FileNotFound => "FILE_NOT_FOUND",
             ErrorCode::NoteNotFound => "NOTE_NOT_FOUND",
             ErrorCode::BlockNotFound => "BLOCK_NOT_FOUND",
             ErrorCode::PointerNotFound => "POINTER_NOT_FOUND",
@@ -116,6 +118,7 @@ impl ErrorCode {
             ErrorCode::IoError | ErrorCode::Internal => 1,
             // 3 — path, note, block or property not found
             ErrorCode::PathNotFound
+            | ErrorCode::FileNotFound
             | ErrorCode::NoteNotFound
             | ErrorCode::BlockNotFound
             | ErrorCode::PointerNotFound
@@ -253,6 +256,7 @@ mod tests {
             (ErrorCode::IoError, 1),
             (ErrorCode::Internal, 1),
             (ErrorCode::PathNotFound, 3),
+            (ErrorCode::FileNotFound, 3),
             (ErrorCode::NoteNotFound, 3),
             (ErrorCode::BlockNotFound, 3),
             (ErrorCode::PointerNotFound, 3),

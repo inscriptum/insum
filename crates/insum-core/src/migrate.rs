@@ -14,8 +14,8 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::commit::{
-    StagedFile, ensure_writable_source, payload_bytes, pre_replace_verification, revision_mismatch,
-    rewrite_um_entries,
+    StagedFile, after_source_check, ensure_writable_source, payload_bytes,
+    pre_replace_verification, revision_mismatch, rewrite_um_entries,
 };
 use crate::container::{NoteFile, UmContainer, note_rev_for_file_bytes};
 use crate::error::{ErrorCode, UmError};
@@ -637,7 +637,7 @@ pub fn migrate_um(
     let addressable = addressable_types(&resolved.artifact);
     let generator = IdGenerator::new(IdRules::from_artifact(&resolved.artifact)?);
 
-    let mut container = UmContainer::open(path, limits)?;
+    let mut container = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_before = container.file_rev()?;
 
     // selection: note ids (--note repeats) or every note needing migration.
@@ -916,7 +916,7 @@ fn commit_um(
 
     // recheck revisions inside the lock (§7.2): the plan was built from the
     // generation captured above
-    let mut reopened = UmContainer::open(path, limits)?;
+    let mut reopened = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_now = reopened.file_rev()?;
     if file_rev_now != file_rev_before {
         // CON-8: the shared write-path guard carries the code and details;
@@ -1064,7 +1064,7 @@ pub fn migrate_note_file(
     let attrs_key = rules.attrs_key.clone();
     let generator = IdGenerator::new(rules);
 
-    let note_file = NoteFile::open(path, limits, true)?;
+    let note_file = after_source_check(path, NoteFile::open(path, limits, true))?;
     let already_envelope = note_file.note.envelope;
     // the marker state of an envelope: features.block_ids == 1 (§4.6) —
     // an envelope without the marker is selected even with complete ids
@@ -1196,7 +1196,7 @@ fn commit_note_file(
     // one bounded read serves the whole phase: the revision recheck and the
     // envelope bytes come from the same generation (m-5 — no unconditional
     // re-read of the file, no envelope fields from another generation)
-    let (reopened, raw) = NoteFile::open_with_raw(path, limits, true)?;
+    let (reopened, raw) = after_source_check(path, NoteFile::open_with_raw(path, limits, true))?;
     if reopened.note_rev != expected_rev {
         return Err(
             revision_mismatch(expected_rev, &reopened.note_rev, "the .note file")

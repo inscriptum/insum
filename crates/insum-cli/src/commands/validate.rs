@@ -100,7 +100,8 @@ pub fn run(
             file_schema.pm.as_deref(),
             file_schema.addressable.as_ref(),
             limits,
-        );
+        )
+        .map_err(|err| crate::support::after_discovery_error(file, err));
         match result {
             Ok(mut file_json) => {
                 file_json["path"] = json!(rendered);

@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use crate::apply::{resolve_schema_for_write, validation_refusal};
 use crate::budget::{OutputBudget, push_warning};
 use crate::commit::{
-    StagedFile, ensure_writable_source, payload_bytes, pre_replace_verification,
-    rewrite_um_entries_with_addition,
+    StagedFile, after_source_check, ensure_writable_source, payload_bytes,
+    pre_replace_verification, rewrite_um_entries_with_addition,
 };
 use crate::container::{UmContainer, ensure_json_depth, parse_json_limited};
 use crate::error::{ErrorCode, UmError};
@@ -44,7 +44,8 @@ pub fn add_um(
     check_sidecar_name_fits(path)?;
 
     if dry_run {
-        let mut container = UmContainer::open_with_revision(path, limits)?;
+        let mut container =
+            after_source_check(path, UmContainer::open_with_revision(path, limits))?;
         let old_file_rev = container.file_rev()?;
         let page = prepare_page(path, &mut container, &doc, schema, limits)?;
         return Ok(budget_response(
@@ -403,7 +404,8 @@ fn commit_locked(
 ) -> Result<Value, UmError> {
     for attempt in 0..=limits.max_commit_retries {
         ensure_writable_source(path)?;
-        let mut container = UmContainer::open_with_revision(path, limits)?;
+        let mut container =
+            after_source_check(path, UmContainer::open_with_revision(path, limits))?;
         let old_file_rev = container.file_rev()?;
         let page = prepare_page(path, &mut container, doc, schema, limits)?;
 

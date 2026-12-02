@@ -20,8 +20,8 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::commit::{
-    StagedFile, ensure_writable_source, payload_bytes, pre_replace_verification, revision_mismatch,
-    rewrite_um_entries,
+    StagedFile, after_source_check, ensure_writable_source, payload_bytes,
+    pre_replace_verification, revision_mismatch, rewrite_um_entries,
 };
 use crate::container::{NoteFile, UmContainer, note_rev_for_file_bytes};
 use crate::error::{ErrorCode, UmError};
@@ -2468,7 +2468,7 @@ pub fn apply_um(
         .expect("parse_package required it for .um");
 
     // plan phase (pre-lock): open, CAS, apply, validate
-    let mut container = UmContainer::open(path, limits)?;
+    let mut container = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_plan = container.file_rev()?;
     let descriptor = container.find_note(&note_id)?.clone();
     if !descriptor.block_ids_enabled() {
@@ -2550,7 +2550,7 @@ fn commit_um_locked(
     loop {
         // fresh generation under the lock (M-1 discipline: everything below
         // reads from THIS open)
-        let mut container = UmContainer::open(path, limits)?;
+        let mut container = after_source_check(path, UmContainer::open(path, limits))?;
         let file_rev_now = container.file_rev()?;
         if file_rev_now != file_rev_snapshot {
             // §8.6 steps 7–8: the file moved on — re-apply onto the fresh
@@ -2732,7 +2732,7 @@ pub fn apply_note_file(
     let package = parse_package(package_bytes, limits, false, if_match)?;
 
     // plan phase (pre-lock): open, CAS, apply, validate
-    let (note_file, raw) = NoteFile::open_with_raw(path, limits, true)?;
+    let (note_file, raw) = after_source_check(path, NoteFile::open_with_raw(path, limits, true))?;
     let marked = note_file
         .note
         .features

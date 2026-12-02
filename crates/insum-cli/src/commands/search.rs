@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use insum_core::{ErrorCode, Limits, UmError};
 
-use crate::support::{Revs, collect_files, error_value, read_notes, render_path};
+use crate::support::{
+    Revs, after_discovery_error, collect_files, error_value, read_notes, render_path,
+};
 
 const DEFAULT_WINDOW: usize = 160;
 
@@ -99,6 +101,7 @@ pub fn run(query: &str, options: &SearchOptions, limits: &Limits) -> Result<Valu
         ) {
             Ok(source) => source.views,
             Err(err) => {
+                let err = after_discovery_error(file, err);
                 // Search is best-effort — ANY per-file error lands in
                 // skipped and lowers complete; one broken file must not
                 // kill the whole run. An ambiguous --note title is NOT a

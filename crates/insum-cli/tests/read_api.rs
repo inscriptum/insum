@@ -511,15 +511,14 @@ fn limits_and_error_codes_are_enforced() {
     let error = stderr_json(&output);
     assert_eq!(error["error"]["code"], "LIMIT_EXCEEDED");
 
-    // an absent .um answers READ_TORN (exit 4) — the transient writer
-    // window must not masquerade as a path diagnosis; PATH_NOT_FOUND stays
-    // for absent non-container paths (see read_resilience.rs)
+    // an initially absent .um is FILE_NOT_FOUND (exit 3); disappearance
+    // after stat and corrupt container bytes remain READ_TORN.
     let output = insum()
         .args(["tree", &corpus.path("missing.um")])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(4));
-    assert_eq!(stderr_json(&output)["error"]["code"], "READ_TORN");
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(stderr_json(&output)["error"]["code"], "FILE_NOT_FOUND");
 
     // NOT_A_ZIP exits 4
     let output = insum()

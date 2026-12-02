@@ -19,20 +19,8 @@ use crate::error::{ErrorCode, UmError};
 /// replaced by a regular file. Runs before any other work, so dry-run and
 /// commit refuse alike (plan == commit).
 pub(crate) fn ensure_writable_source(path: &Path) -> Result<(), UmError> {
-    let meta = std::fs::symlink_metadata(path).map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            crate::container::torn_error(
-                "absent",
-                path,
-                "the file is absent (possibly being rewritten)".to_owned(),
-            )
-        } else {
-            UmError::new(
-                ErrorCode::IoError,
-                format!("cannot stat {}: {err}", path.display()),
-            )
-        }
-    })?;
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|err| crate::container::argument_stat_error(path, &err))?;
     if meta.file_type().is_symlink() {
         return Err(UmError::new(
             ErrorCode::IoError,
@@ -56,6 +44,22 @@ pub(crate) fn ensure_writable_source(path: &Path) -> Result<(), UmError> {
         .with_hint("The write commands maintain regular .um/.note files only."));
     }
     Ok(())
+}
+
+/// Convert a later FILE_NOT_FOUND into the disappearance race after the
+/// source passed `ensure_writable_source`.
+pub(crate) fn after_source_check<T>(path: &Path, result: Result<T, UmError>) -> Result<T, UmError> {
+    result.map_err(|err| {
+        if err.code == ErrorCode::FileNotFound {
+            crate::container::torn_error(
+                "absent",
+                path,
+                "container file disappeared after it was found".to_owned(),
+            )
+        } else {
+            err
+        }
+    })
 }
 
 /// §9.3 MUST: immediately before the rename — re-verify that the source is
@@ -457,6 +461,26 @@ pub(crate) fn payload_bytes(doc: &Value) -> Result<Vec<u8>, UmError> {
 mod tests {
     use super::*;
     use crate::container::{UmContainer, file_sha256};
+
+    #[test]
+    fn initially_missing_write_target_is_file_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.um");
+        let err = ensure_writable_source(&path).unwrap_err();
+        assert_eq!(err.code, ErrorCode::FileNotFound);
+        assert!(err.hint.is_some());
+    }
+
+    #[test]
+    fn missing_after_source_check_is_read_torn() {
+        let err = after_source_check::<()>(
+            Path::new("gone.um"),
+            Err(UmError::new(ErrorCode::FileNotFound, "file not found")),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::ReadTorn);
+        assert_eq!(err.details.unwrap()["cause"], "absent");
+    }
 
     #[test]
     fn pre_replace_check_detects_a_path_replaced_during_hashing() {
