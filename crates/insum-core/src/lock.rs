@@ -612,20 +612,40 @@ impl Drop for FileLock {
     }
 }
 
-/// The full write-readiness check used by the future apply/migrate-ids:
-/// no live dirty lease and an acquirable commit lock.
+/// Acquire a commit lock and confirm the editor is clean. A lease can
+/// appear while the writer is waiting for an occupied lock.
 pub fn acquire_write_lock(
     target: &Path,
     purpose: &str,
     config: &LockConfig,
 ) -> Result<FileLock, UmError> {
+    acquire_write_lock_with(target, config, || {
+        FileLock::acquire(target, purpose, config)
+    })
+}
+
+fn acquire_write_lock_with(
+    target: &Path,
+    config: &LockConfig,
+    acquire: impl FnOnce() -> Result<FileLock, UmError>,
+) -> Result<FileLock, UmError> {
     // R3COR-1: a target without sidecar-name room can never take the lock
     // — refuse deterministically here (the same error the plan phase
     // produces) instead of failing the sidecar create with ENAMETOOLONG
     check_sidecar_name_fits(target)?;
+    require_clean_editor(target, config)?;
+    let lock = acquire()?;
+    if let Err(err) = require_clean_editor(target, config) {
+        let _ = lock.release();
+        return Err(err);
+    }
+    Ok(lock)
+}
+
+pub(crate) fn require_clean_editor(target: &Path, config: &LockConfig) -> Result<(), UmError> {
     loop {
         match check_dirty_lease(target, config.stale_after)? {
-            LeaseState::Free => break,
+            LeaseState::Free => return Ok(()),
             LeaseState::Stale { .. } => {
                 // the stale file may have been replaced by a fresh live
                 // lease between the check and the break — the break
@@ -658,13 +678,28 @@ pub fn acquire_write_lock(
             }
         }
     }
-    FileLock::acquire(target, purpose, config)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn lease_that_appears_between_the_precheck_and_acquire_refuses_and_releases_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = temp_target(dir.path());
+        let config = fast_config();
+        let lease_path = sidecar_path(&target, LEASE_SUFFIX);
+        let error = acquire_write_lock_with(&target, &config, || {
+            Sidecar::new("lease", "plugin", Some("dirty")).write_atomic(&lease_path)?;
+            FileLock::acquire(&target, "page-add", &config)
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::WriteLocked);
+        assert!(lease_path.exists());
+        assert!(!sidecar_path(&target, LOCK_SUFFIX).exists());
+    }
 
     fn temp_target(dir: &Path) -> PathBuf {
         let target = dir.join("page.um");

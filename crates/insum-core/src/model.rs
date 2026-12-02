@@ -185,8 +185,7 @@ impl NoteDescriptor {
         self.raw.clone()
     }
 
-    /// `features.block_ids == 1` marks documents whose IDs are guaranteed
-    ///; only `insum migrate-ids` writes the marker.
+    /// `features.block_ids == 1` marks documents whose IDs are guaranteed.
     pub fn block_ids_enabled(&self) -> bool {
         self.features
             .as_ref()
@@ -509,6 +508,30 @@ pub fn note_title(manifest_title: Option<&str>, doc: &Value) -> Option<String> {
                 .map(|inline| inline_text_join(inline))
         })
         .filter(|title| !title.is_empty())
+}
+
+/// The editor derives a plain page's title from its first block.
+pub(crate) fn plain_page_title(doc: &Value) -> Option<String> {
+    let first = doc.get("content")?.as_array()?.first()?;
+    if matches!(
+        first.get("type").and_then(Value::as_str),
+        Some("heading" | "paragraph" | "noteTitle")
+    ) {
+        let title = inline_text_join(first.get("content")?.as_array()?);
+        return (!title.is_empty()).then_some(title);
+    }
+    None
+}
+
+/// The editor derives a title page's title from its noteTitle node.
+pub(crate) fn title_page_title(doc: &Value) -> Option<String> {
+    let title = doc
+        .get("content")?
+        .as_array()?
+        .iter()
+        .find(|node| node.get("type").and_then(Value::as_str) == Some("noteTitle"))?;
+    let title = inline_text_join(title.get("content")?.as_array()?);
+    (!title.is_empty()).then_some(title)
 }
 
 /// Concatenate inline text without node-type discrimination (used for the

@@ -634,6 +634,7 @@ pub struct PmSchema {
     mark_index: HashMap<String, usize>,
     marks: BTreeMap<String, PmMarkType>,
     top_node: Option<String>,
+    allow_uncovered_title_family: bool,
 }
 
 impl PmSchema {
@@ -756,6 +757,7 @@ impl PmSchema {
             mark_index,
             marks,
             top_node: artifact.top_node.clone(),
+            allow_uncovered_title_family: true,
         })
     }
 
@@ -765,6 +767,21 @@ impl PmSchema {
 
     pub fn has_type(&self, name: &str) -> bool {
         self.type_index.contains_key(name)
+    }
+
+    /// Apply the current runtime artifact's documented exception for plain
+    /// roots. Other artifacts must judge the root against their own rule.
+    pub(crate) fn with_declared_root_scope(mut self, artifact: &SchemaArtifact) -> Self {
+        self.allow_uncovered_title_family = artifact.validation_capability == "partial"
+            && artifact
+                .nodes
+                .get("noteDoc")
+                .and_then(|root| root.content.as_deref())
+                == Some("noteTitle noteProperty* (block | attachment | image)+")
+            && artifact.validation_limits.iter().any(|limit| {
+                limit.contains("plain-family pages without a title node are outside this rule")
+            });
+        self
     }
 
     /// Validate one document the way `Node.fromJSON` + `Node.check` would:
@@ -778,7 +795,8 @@ impl PmSchema {
         // not represented in the artifact. A root without a leading
         // noteTitle (plain/note family) and a document carrying legacy
         // node types (a pre-migration version) are outside the rule.
-        let root_skips_content_match = self.root_outside_artifact_scope(doc);
+        let root_skips_content_match =
+            self.allow_uncovered_title_family && self.root_outside_artifact_scope(doc);
         if root_skips_content_match {
             out.warnings.push(Diag {
                 code: "SCHEMA_FAMILY_UNCOVERED",

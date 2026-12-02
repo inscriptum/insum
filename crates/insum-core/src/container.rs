@@ -40,6 +40,30 @@ pub struct UmContainer {
 impl UmContainer {
     pub fn open(path: &Path, limits: &Limits) -> Result<Self, UmError> {
         let (file, bytes) = open_non_empty(path)?;
+        Self::from_open_file(path, file, bytes, limits)
+    }
+
+    /// Capture the commit baseline before reading ZIP metadata. A later
+    /// in-place edit must invalidate the baseline even if it finishes
+    /// before the transaction reads the manifest.
+    pub(crate) fn open_with_revision(path: &Path, limits: &Limits) -> Result<Self, UmError> {
+        let (mut file, bytes) = open_non_empty(path)?;
+        let file_rev = hash_file(&mut file, path)?;
+        let mut container = Self::from_open_file(path, file, bytes, limits)?;
+        container.file_rev_cache = Some(file_rev);
+        Ok(container)
+    }
+
+    fn from_open_file(
+        path: &Path,
+        file: File,
+        bytes: u64,
+        limits: &Limits,
+    ) -> Result<Self, UmError> {
+        // Clone the open handle to keep the same generation across an atomic
+        // rename. Each ZIP entry read seeks to its offset, and file_rev cannot
+        // run while an entry reader borrows the archive.
+        let file_handle = file.try_clone().map_err(|err| path_error(path, err))?;
         let mut archive =
             ZipArchive::new(file).map_err(|err| classify_zip_open_error(path, err))?;
         check_archive_safety(&mut archive, limits)?;
@@ -54,7 +78,6 @@ impl UmContainer {
         parts.sort();
         parts.dedup();
 
-        let file_handle = File::open(path).map_err(|err| path_error(path, err))?;
         Ok(Self {
             archive,
             file_handle,
@@ -71,25 +94,7 @@ impl UmContainer {
     /// seek(0) + read), then cached.
     pub fn file_rev(&mut self) -> Result<String, UmError> {
         if self.file_rev_cache.is_none() {
-            let mut handle = &self.file_handle;
-            handle
-                .seek(SeekFrom::Start(0))
-                .map_err(|err| path_error(&self.path, err))?;
-            let mut hasher = Sha256::new();
-            let mut buffer = [0u8; 64 * 1024];
-            loop {
-                let read = handle.read(&mut buffer).map_err(|err| {
-                    UmError::new(
-                        ErrorCode::IoError,
-                        format!("cannot hash {}: {err}", self.path.display()),
-                    )
-                })?;
-                if read == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..read]);
-            }
-            self.file_rev_cache = Some(format_rev(hex(&hasher.finalize())));
+            self.file_rev_cache = Some(hash_file(&mut self.file_handle, &self.path)?);
         }
         Ok(self.file_rev_cache.clone().expect("just cached"))
     }
@@ -255,15 +260,22 @@ pub(crate) fn parse_json_limited(
     max_depth: usize,
     parse_error: ErrorCode,
 ) -> Result<Value, UmError> {
+    ensure_json_depth(text, max_depth)?;
+    let deserializer = &mut serde_json::Deserializer::from_str(text);
+    deserializer.disable_recursion_limit();
+    let invalid = |err| UmError::new(parse_error, format!("payload is not valid JSON: {err}"));
+    let value = Value::deserialize(&mut *deserializer).map_err(invalid)?;
+    deserializer.end().map_err(invalid)?;
+    Ok(value)
+}
+
+pub(crate) fn ensure_json_depth(text: &str, max_depth: usize) -> Result<(), UmError> {
     if json_depth_exceeds(text, max_depth) {
         return Err(limit_exceeded(format!(
             "JSON depth exceeds UM_MAX_DEPTH ({max_depth})"
         )));
     }
-    let deserializer = &mut serde_json::Deserializer::from_str(text);
-    deserializer.disable_recursion_limit();
-    Value::deserialize(deserializer)
-        .map_err(|err| UmError::new(parse_error, format!("payload is not valid JSON: {err}")))
+    Ok(())
 }
 
 /// Single-pass scan of the raw JSON text tracking `[`/`{` nesting outside
@@ -338,6 +350,12 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// (§9.3) must see the file the way any other process would.
 pub fn file_sha256(path: &Path) -> Result<String, UmError> {
     let mut file = File::open(path).map_err(|err| path_error(path, err))?;
+    hash_file(&mut file, path)
+}
+
+pub(crate) fn hash_file(file: &mut File, path: &Path) -> Result<String, UmError> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|err| path_error(path, err))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
@@ -816,6 +834,36 @@ mod tests {
             "cause mismatch: {err:?}"
         );
         assert!(err.hint.is_some(), "READ_TORN carries a hint");
+    }
+
+    #[test]
+    fn archive_and_revision_use_the_same_open_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.um");
+        let replacement = dir.path().join("next.um");
+        let id = ulid_seq(1);
+        write_um(
+            &path,
+            &[FixtureNote::title_page(&id, "Original", "First", &[])],
+        )
+        .unwrap();
+        write_um(
+            &replacement,
+            &[FixtureNote::title_page(&id, "Replacement", "Second", &[])],
+        )
+        .unwrap();
+        let original_rev = file_sha256(&path).unwrap();
+        let (file, bytes) = open_non_empty(&path).unwrap();
+        std::fs::rename(&replacement, &path).unwrap();
+        let limits = Limits::defaults();
+        let mut container = UmContainer::from_open_file(&path, file, bytes, &limits).unwrap();
+
+        assert_ne!(file_sha256(&path).unwrap(), original_rev);
+        assert_eq!(container.file_rev().unwrap(), original_rev);
+        let descriptor = container.find_note(&id).unwrap().clone();
+        assert_eq!(descriptor.title.as_deref(), Some("Original"));
+        let note = container.read_note(&descriptor, &limits).unwrap();
+        assert_eq!(note.doc["content"][0]["content"][0]["text"], "Original");
     }
 
     /// Every truncation of a valid `.um` — including the 1–3 byte stubs —

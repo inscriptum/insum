@@ -1,6 +1,6 @@
 //! `migrate-ids` engine (§7.2, stage C): assign guaranteed block IDs to a
-//! note and become the only writer of the `features.block_ids` marker
-//! (§4.6). Business logic lives here; the CLI only shapes input/output.
+//! note and stamp the `features.block_ids` marker (§4.6). Business logic
+//! lives here; the CLI only shapes input/output.
 //!
 //! The write path is transactional: plan → lock → revision recheck →
 //! atomic container rewrite (untouched ZIP entries are copied raw,
@@ -204,7 +204,11 @@ use crate::schema::addressable_types;
 /// same the plan was built with; unknown fields stay untouched (§12). A
 /// node whose `attrs` exists but is not an object is corrupted input —
 /// returned as an error, never silently skipped (the marker must not lie).
-fn apply_ids(doc: &mut Value, plan: &[MigrateChange], attrs_key: &str) -> Result<(), UmError> {
+pub(crate) fn apply_ids(
+    doc: &mut Value,
+    plan: &[MigrateChange],
+    attrs_key: &str,
+) -> Result<(), UmError> {
     let by_pointer: HashMap<&str, &str> = plan
         .iter()
         .map(|c| (c.pointer.as_str(), c.new_id.as_str()))

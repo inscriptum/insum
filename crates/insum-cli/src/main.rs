@@ -183,7 +183,7 @@ enum Command {
         r#type: Option<String>,
     },
     /// Assign guaranteed block IDs and stamp the `features.block_ids`
-    /// marker (stage C; the only writer of the marker).
+    /// marker on existing pages (stage C).
     MigrateIds {
         /// A .um container or a .note file.
         file: PathBuf,
@@ -194,6 +194,11 @@ enum Command {
         /// Plan without writing; preview IDs may differ from commit IDs.
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Manage pages in a .um container.
+    Page {
+        #[command(subcommand)]
+        action: PageAction,
     },
     /// Addressed write of blocks by ID with a revision CAS (stage D; §8).
     ///
@@ -239,6 +244,21 @@ enum Command {
         /// Output budget in bytes.
         #[arg(long)]
         max_bytes: Option<usize>,
+    },
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum PageAction {
+    /// Append a plain page from ProseMirror JSON.
+    Add {
+        /// An existing .um container.
+        file: PathBuf,
+        /// ProseMirror noteDoc JSON file, or `-` to read stdin.
+        #[arg(long, value_name = "FILE")]
+        input: PathBuf,
+        /// Validate and report how many blocks would receive IDs.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -339,11 +359,12 @@ fn main() {
         Some(Command::Validate { .. })
             | Some(Command::Schema { .. })
             | Some(Command::MigrateIds { .. })
+            | Some(Command::Page { .. })
             | Some(Command::Apply { .. })
     ) && cli.schema.is_some()
     {
         let err = UmError::usage(
-            "--schema is supported by `insum schema`, `insum validate`, `insum migrate-ids` and `insum apply` only",
+            "--schema is supported by `insum schema`, `insum validate`, `insum migrate-ids`, `insum page add` and `insum apply` only",
         );
         fail(&err, cli.pretty);
     }
@@ -522,6 +543,15 @@ fn main() {
                 )),
             }
         }
+        Some(Command::Page {
+            action:
+                PageAction::Add {
+                    file,
+                    input,
+                    dry_run,
+                },
+        }) => commands::page::add(file, input, cli.schema.as_deref(), *dry_run, &limits)
+            .map(Output::Json),
         Some(Command::Apply {
             file,
             ops,

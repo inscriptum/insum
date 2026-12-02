@@ -7,6 +7,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Added
 
+- `insum page add <file.um> --input <file|->` appends a plain page from
+  ProseMirror JSON and assigns its block IDs. The command checks for
+  duplicate titles, supports `--dry-run`, and uses the shared write lock
+  and file revision check.
 - `insum apply` state operations — `set_property`, `set_table_cell` and
   `upsert_table_row` — plus a new `changed_ids` field in the commit
   response. An agent can now flip a page's `Status` property, write one

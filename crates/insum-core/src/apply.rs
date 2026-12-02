@@ -2126,7 +2126,7 @@ fn refuse_title_family_loss(doc_source: &Value, doc: &Value) -> Result<(), UmErr
 /// (§10.2, §11): content shape → `CONTENT_NOT_ALLOWED`, unknown types →
 /// `UNSUPPORTED_NODE_TYPE`, node shapes → `INVALID_NODE`, the rest → the
 /// structural code itself. The full diagnostic list travels in `details`.
-fn validation_refusal(diagnostics: &[Diag]) -> UmError {
+pub(crate) fn validation_refusal(diagnostics: &[Diag]) -> UmError {
     let first = diagnostics.first();
     let code = match first.map(|diag| diag.code) {
         Some("CONTENT_MISMATCH") => ErrorCode::ContentNotAllowed,
@@ -2164,7 +2164,7 @@ fn diag_to_warning(diag: &Diag) -> Value {
 /// Resolve the artifact a write runs against: explicit `--schema` or the
 /// plugin runtime artifact of the target's vault. The bundled fallback is
 /// never evidence that writing is allowed; a failed hash check refuses too.
-fn resolve_schema_for_write(
+pub(crate) fn resolve_schema_for_write(
     path: &Path,
     schema: Option<&Path>,
     limits: &Limits,
@@ -2174,7 +2174,7 @@ fn resolve_schema_for_write(
     if resolved.source == SchemaSource::BundledFallback {
         return Err(UmError::new(
             ErrorCode::SchemaUnavailable,
-            "only the bundled fallback schema is applicable here; apply refuses to write without the plugin runtime artifact",
+            "only the bundled fallback schema is applicable here; writing requires the plugin runtime artifact",
         )
         .with_hint(
             "Run inside the vault (the plugin runtime artifact is found next to the plugin), or pass the artifact explicitly with --schema.",
@@ -2183,7 +2183,7 @@ fn resolve_schema_for_write(
     if !resolved.hash_verified {
         return Err(UmError::new(
             ErrorCode::SchemaMismatch,
-            "the schema artifact failed the hash check; apply refuses to write",
+            "the schema artifact failed the hash check; writing requires a verified artifact",
         )
         .with_hint(
             "Re-open the document in Obsidian so the plugin regenerates the runtime artifact, or pass a trusted artifact explicitly with --schema.",
@@ -2193,7 +2193,7 @@ fn resolve_schema_for_write(
 }
 
 /// Write by ID requires the guarantee only the `features.block_ids` marker
-/// carries (§4.6) — `migrate-ids` is its only writer.
+/// carries (§4.6).
 fn block_ids_not_enabled(where_: &str) -> UmError {
     UmError::new(
         ErrorCode::BlockIdsNotEnabled,

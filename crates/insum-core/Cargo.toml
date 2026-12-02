@@ -14,6 +14,7 @@ zip = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }
 regex = { workspace = true }
+same-file = "1"
 walkdir = { workspace = true }
 
 [dev-dependencies]

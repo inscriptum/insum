@@ -31,8 +31,9 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum schema [--type <node>] [--schema <file>]` | Show the applicable schema artifact (source, path, hash, validation capability); `--type` shows one node descriptor with its example |
 | `insum validate [--strict] [--hidden] [--schema <file>] <paths>...` | Validation with an explicit level: `structural` or `schema` |
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
-| `insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker (the only writer of the marker) — see the stage-C section below |
+| `insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
+| `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
 `--note <value>` resolves the value as the note id (ULID) first, then as an
 exact note title; a title matching several notes fails with their ids listed
@@ -180,7 +181,7 @@ warning, and a single revision that cannot fit is a `LIMIT_EXCEEDED`
 error. The budget applies to the compact JSON document; `--pretty` renders
 larger (a documented systemic property shared by every command).
 
-## Stage C — `migrate-ids` (the marker's only writer)
+## Stage C — `migrate-ids`
 
 `insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]`
 assigns guaranteed block IDs to a note's addressable blocks (per the schema
@@ -191,12 +192,9 @@ the `.um` manifest, or the envelope's `features` for a `.note` (a legacy
 `.note` is converted to the envelope shape). `--note` takes note ids
 (repeatable; a repeated filter selects the note once).
 
-- **Single writer of the marker.** No other command (and no other tool in
-  this repo) writes `features.block_ids`: the marker is stamped only after
-  the IDs of that exact note have been verified and fixed, together with
-  the schema fingerprint they were verified under. A note whose IDs are
-  already complete still gets the marker — the marker records the
-  verification.
+- The marker records that the page's IDs were verified under the stored
+  schema fingerprint. A page whose IDs are already complete still gets the
+  marker. `page add` sets it on the page it creates.
 - **Schema artifact requirement.** Migration writes only under a verified
   runtime or explicit artifact: the artifact is resolved from the vault
   containing the target file (walk up from the file's directory; stop at a
@@ -414,6 +412,36 @@ package is JSON read from a file or stdin (`-`):
   warnings array is marked explicitly too (`truncated: true`,
   `warnings_total`, an `OUTPUT_BUDGET` warning) — the remainder is
   re-derivable with `insum validate`. `--pretty` only reformats.
+
+## Adding a page
+
+`insum page add <file.um> --input <file|-> [--dry-run] [--schema <file>]`
+appends one plain page to an existing container. Pass a full ProseMirror
+`noteDoc` JSON document. Use `-` to read the document from stdin. New pages
+derive their title from the first block when it is a heading, paragraph or
+`noteTitle`. An exact match with an existing page title returns
+`WRITE_CONFLICT` with `details.title` and `details.page_id`.
+
+The command assigns unique block IDs and rejects input carrying `attrs.id`
+with `BLOCK_ID_IMMUTABLE`. It validates against a verified vault runtime
+artifact or the artifact supplied with `--schema`. A runtime artifact that
+only covers the title family's root can still validate the shared nodes and
+marks. In that case the command reports `SCHEMA_FAMILY_UNCOVERED`.
+
+On commit the JSON response includes `api_version`, `applied`, `dry_run`,
+`path`, `page_id`, `new_page_rev`, `old_file_rev`, `new_file_rev`,
+`created_ids` (entries with `id`, `pointer` and `type`) and `warnings`.
+Dry-run reports `applied: false`, `dry_run: true`, `old_file_rev` and
+`would_create_count` with `api_version`, `path` and `warnings`.
+When the lists exceed `UM_MAX_OUTPUT_BYTES`, the response reports
+`truncated: true`, `complete: false`, the list totals and an
+`OUTPUT_BUDGET` warning. Every addressable block still receives its ID.
+
+The write uses the shared lock and preserves the existing pages and ZIP
+entries. A dirty editor lease or occupied lock can return `WRITE_LOCKED`.
+If a concurrent writer changes the file, the command rebuilds from the
+latest revision and checks the title and schema again. Further changes
+after `UM_MAX_COMMIT_RETRIES` return `WRITE_CONFLICT`.
 
 ## Note properties (`props`, read-only)
 
