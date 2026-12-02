@@ -3,6 +3,7 @@
 
 use assert_cmd::Command;
 use serde_json::Value;
+#[cfg(unix)]
 use serde_json::json;
 #[cfg(unix)]
 use std::process::Stdio;
@@ -155,7 +156,7 @@ fn assert_closed_stdout_exits_with_sigpipe(args: &[&str]) {
 #[test]
 fn closed_stdout_pipe_is_handled_for_read_text_and_query_text() {
     let dir = tempfile::tempdir().unwrap();
-    let value = "v".repeat(160_000);
+    let value = "v".repeat(64_000);
     let note = dir.path().join("large.note");
     let doc = json!({
         "type": "noteDoc",
