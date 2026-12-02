@@ -101,9 +101,9 @@ impl Dfa {
 
     /// Match a sequence of node type indices from the start state; valid
     /// only when the final state is a valid end (PM `matchFragment`).
-    fn match_sequence(&self, children: &[usize]) -> bool {
+    fn match_sequence(&self, children: impl Iterator<Item = usize>) -> bool {
         let mut current = 0usize;
-        for &child in children {
+        for child in children {
             match self.states[current].edges.iter().find(|(t, _)| *t == child) {
                 Some((_, next)) => current = *next,
                 None => return false,
@@ -847,6 +847,58 @@ impl PmSchema {
         !contains_only_declared_types(doc, self)
     }
 
+    pub(crate) fn content_mismatch(&self, node: &Value) -> bool {
+        let Some(type_name) = node.get("type").and_then(Value::as_str) else {
+            return false;
+        };
+        if type_name == "text" {
+            return false;
+        }
+        let Some(&index) = self.type_index.get(type_name) else {
+            return false;
+        };
+        let child_types = node
+            .get("content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|child| child.get("type").and_then(Value::as_str))
+            .filter_map(|name| self.type_index.get(name).copied());
+        !self.types[index].content.match_sequence(child_types)
+    }
+
+    pub(crate) fn first_content_mismatch(&self, doc: &Value) -> Option<Vec<usize>> {
+        fn locate(
+            schema: &PmSchema,
+            node: &Value,
+            skip_content_match: bool,
+            path: &mut Vec<usize>,
+        ) -> bool {
+            let Some(name) = node.get("type").and_then(Value::as_str) else {
+                return false;
+            };
+            if name == "text" || !schema.has_type(name) {
+                return false;
+            }
+            if !skip_content_match && schema.content_mismatch(node) {
+                return true;
+            }
+            if let Some(children) = node.get("content").and_then(Value::as_array) {
+                for (index, child) in children.iter().enumerate() {
+                    path.push(index);
+                    if locate(schema, child, false, path) {
+                        return true;
+                    }
+                    path.pop();
+                }
+            }
+            false
+        }
+
+        let mut path = Vec::new();
+        locate(self, doc, self.root_outside_artifact_scope(doc), &mut path).then_some(path)
+    }
+
     fn check_node(
         &self,
         node: &Value,
@@ -967,12 +1019,7 @@ impl PmSchema {
             }
         }
 
-        let child_types: Vec<usize> = children
-            .iter()
-            .filter_map(|child| child.get("type").and_then(Value::as_str))
-            .filter_map(|name| self.type_index.get(name).copied())
-            .collect();
-        if !skip_content_match && !node_type.content.match_sequence(&child_types) {
+        if !skip_content_match && self.content_mismatch(node) {
             out.errors.push(Diag {
                 code: "CONTENT_MISMATCH",
                 message: format!(

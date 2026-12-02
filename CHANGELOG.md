@@ -5,6 +5,16 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- `insum apply` now rejects `append_child` packages that use `id` instead
+  of `parent_id`, and rejects block nodes carrying a bare string `text`
+  field. Both cases previously could report success while placing nodes
+  incorrectly or losing text in the markdown projection.
+- `CONTENT_NOT_ALLOWED` reports the rejected container and the zero-based
+  operation index when the package introduced the mismatch. Input errors
+  identify the operation, and bare `text` errors identify the input node.
+
 ### Added
 
 - `insum page add <file.um> --input <file|->` appends a plain page from
