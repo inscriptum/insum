@@ -304,8 +304,9 @@ package is JSON read from a file or stdin (`-`):
   another block — the root check precedes the conflict scan; descendant
   nodes keep the ordinary rules (`ID_CONFLICT` for a stolen ID).
   `replace` keeps the target's ID while the new root type stays
-  addressable; a non-addressable new root drops it — the ID leaves the
-  note and is reported in `deleted_ids`. Descendants of `replace` /
+  addressable and reports that existing block in `changed_ids` with its
+  final pointer and new type; a non-addressable new root drops it — the ID
+  leaves the note and is reported in `deleted_ids`. Descendants of `replace` /
   `replace_content` may restate IDs that belonged to the replaced
   subtree (they are preserved); new addressable blocks receive
   generator IDs at commit. `set_attrs` must not touch the ID attribute.
