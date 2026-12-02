@@ -110,8 +110,8 @@ fn schema_reports_explicit_artifact_contract() {
     );
     assert_eq!(schema["source"], "explicit");
     assert_eq!(
-        schema["source_path"].as_str().unwrap(),
-        artifact.display().to_string()
+        Path::new(schema["source_path"].as_str().unwrap()),
+        artifact.as_path()
     );
     assert_eq!(schema["validation_capability"], "partial");
     assert_eq!(schema["hash_verified"], true);
@@ -712,8 +712,8 @@ fn validate_keeps_the_registry_code_of_an_unusable_runtime_artifact() {
     );
     assert_eq!(file["schema"]["source"], "plugin-runtime");
     assert_eq!(
-        file["schema"]["source_path"],
-        plugin_dir.join("schema.json").to_string_lossy().as_ref()
+        Path::new(file["schema"]["source_path"].as_str().unwrap()),
+        plugin_dir.join("schema.json").as_path()
     );
 }
 
