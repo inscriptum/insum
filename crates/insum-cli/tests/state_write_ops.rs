@@ -542,6 +542,30 @@ fn set_property_creates_a_row_when_the_name_is_missing() {
     assert_eq!(verdict["valid"], true, "{verdict}");
 }
 
+#[test]
+fn newly_created_property_updated_in_the_same_package_stays_created_only() {
+    let fixture = Fixture::new();
+    let response = fixture.apply(
+        &fixture.note1(),
+        json!([
+            {"op": "set_property", "name": "fresh", "value": "first"},
+            {"op": "set_property", "name": "fresh", "value": "second"}
+        ]),
+    );
+    assert_eq!(
+        response["created_ids"].as_array().unwrap().len(),
+        3,
+        "{response}"
+    );
+    assert_eq!(response["changed_ids"], json!([]), "{response}");
+    assert_eq!(response["deleted_ids"], json!([]), "{response}");
+    let doc = fixture.payload(&fixture.note1());
+    assert_eq!(
+        doc["content"][3]["content"][1]["content"][0]["text"],
+        "second"
+    );
+}
+
 /// set_property on a name held by TWO rows refuses (ambiguity is never
 /// resolved silently) — the error carries the ambiguous detail and the row
 /// pointers.

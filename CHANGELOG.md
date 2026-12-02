@@ -7,6 +7,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Added
 
+- `insum apply` now includes an existing block replaced in place in
+  `changed_ids` when its addressable root keeps the same ID; the response
+  reports its final pointer and replacement type. A later deletion remains
+  classified only as `deleted_ids`.
+
 - `insum apply` state operations — `set_property`, `set_table_cell` and
   `upsert_table_row` — plus a new `changed_ids` field in the commit
   response. An agent can now flip a page's `Status` property, write one

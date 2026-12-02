@@ -850,6 +850,9 @@ impl<'a> Engine<'a> {
                 let index = *path.last().expect("path is non-empty");
                 let array = content_array_mut(doc, &path[..path.len() - 1]);
                 array[index] = new_node;
+                if self.addressable.contains(&new_type) {
+                    self.note_changed(id);
+                }
                 Ok(())
             }
             Operation::Delete { id } => {
@@ -2063,7 +2066,8 @@ fn assign_missing_ids(
                 pointer: pointer.to_owned(),
                 node_type,
             });
-        } else if let Some(id) = existing_id
+        } else if addressable.contains(&node_type)
+            && let Some(id) = existing_id
             && changed_wanted.contains(&id)
         {
             changed.push(CreatedBlock {
@@ -3127,6 +3131,17 @@ mod tests {
                 "paragraph": {"content": "inline*", "groups": ["block"],
                               "attrs": {"id": {"default": null}}, "marks": [],
                               "addressable": true, "inline_content": true, "searchable": true},
+                "heading": {"content": "inline*", "groups": ["block"],
+                            "attrs": {"id": {"default": null}, "level": {"default": 2}},
+                            "marks": [], "addressable": true, "inline_content": true,
+                            "searchable": true},
+                "blockquote": {"content": "hardBreak+", "groups": ["block"],
+                                "attrs": {"id": {"default": null}}, "marks": [],
+                                "addressable": true, "inline_content": false,
+                                "searchable": false},
+                "hardBreak": {"content": null, "groups": ["inline"], "attrs": {},
+                               "marks": [], "addressable": false,
+                               "inline_content": true, "searchable": false},
                 "text": {"content": null, "groups": ["inline"], "attrs": {},
                          "marks": [], "addressable": false, "inline_content": true,
                          "searchable": false}
@@ -4278,6 +4293,90 @@ mod tests {
         )
         .expect_err("removing the leading noteTitle refuses");
         assert_eq!(err.code, ErrorCode::ContentNotAllowed, "code: {err:?}");
+    }
+
+    #[test]
+    fn replace_of_an_existing_block_is_reported_changed_unless_later_deleted() {
+        let h = Harness::new();
+        let limits = h.limits();
+        let replacement = || Operation::Replace {
+            id: "para1a2b3c".to_owned(),
+            node: serde_json::json!({
+                "type": "heading", "attrs": {"level": 2},
+                "content": [{"type": "text", "text": "replaced"}]
+            }),
+        };
+
+        let generation = build_titled(&h, &limits, vec![replacement()]).unwrap();
+        assert_eq!(generation.changed.len(), 1);
+        assert_eq!(generation.changed[0].id, "para1a2b3c");
+        assert_eq!(generation.changed[0].pointer, "/content/1");
+        assert_eq!(generation.changed[0].node_type, "heading");
+        assert!(generation.created.is_empty());
+        assert!(generation.deleted_ids.is_empty());
+
+        // A later delete wins the response classification: the old ID is
+        // reported as deleted, never simultaneously as changed.
+        let generation = build_titled(
+            &h,
+            &limits,
+            vec![
+                replacement(),
+                Operation::Delete {
+                    id: "para1a2b3c".to_owned(),
+                },
+            ],
+        )
+        .unwrap();
+        assert!(generation.changed.is_empty());
+        assert_eq!(generation.deleted_ids, vec!["para1a2b3c"]);
+    }
+
+    #[test]
+    fn changed_ids_omit_a_preserved_id_on_a_non_addressable_final_node() {
+        let h = Harness::new();
+        let limits = h.limits();
+        let source = serde_json::json!({
+            "type":"noteDoc", "content":[
+                {"type":"noteTitle", "attrs":{"id":"t1tl2e3h4e"},
+                 "content":[{"type":"text", "text":"Alpha"}]},
+                {"type":"blockquote", "attrs":{"id":"blockq0001"},
+                 "content":[{"type":"paragraph", "attrs":{"id":"para1a2b3c"},
+                             "content":[{"type":"text", "text":"old"}]}]}
+            ]
+        });
+        let package = Package {
+            note_id: Some(h.note1.clone()),
+            base_note_rev: format!("sha256:{}", "0".repeat(64)),
+            if_match: None,
+            operations: vec![
+                Operation::Replace {
+                    id: "para1a2b3c".to_owned(),
+                    node: serde_json::json!({"type":"paragraph", "attrs":{},
+                        "content":[{"type":"text", "text":"changed"}]}),
+                },
+                Operation::Replace {
+                    id: "blockq0001".to_owned(),
+                    node: serde_json::json!({"type":"blockquote", "attrs":{}, "content":[
+                        {"type":"hardBreak", "attrs":{"id":"para1a2b3c"}}
+                    ]}),
+                },
+            ],
+        };
+        let generation = build_generation(
+            &source,
+            &package,
+            &h.rules,
+            &h.generator,
+            &h.addressable,
+            &h.pm,
+            &limits,
+        )
+        .unwrap();
+        assert_eq!(generation.changed.len(), 1);
+        assert_eq!(generation.changed[0].id, "blockq0001");
+        assert_eq!(generation.changed[0].node_type, "blockquote");
+        assert!(generation.deleted_ids.is_empty());
     }
 
     /// insert_before ahead of the title displaces it from the root head —
