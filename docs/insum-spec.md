@@ -120,7 +120,7 @@ particular, structural validity does not imply schema validation.
 
 - `structural` — container, manifest, note JSON structure, limits, ID rules
   for documents marked `features.block_ids`. Applied whenever no verified
-  applicable runtime artifact is found; the bundled fallback is labeled in
+  applicable runtime or explicitly supplied artifact is found; the bundled fallback is labeled in
   the report but never lifts the level. Its presence is accompanied by a
   `SCHEMA_NOT_APPLIED` warning, promoted by `--strict`.
 - `schema` — additionally, the document is validated with
@@ -186,8 +186,9 @@ refresh it from the generated runtime artifact and review the corpus diff.
 ## Pagination
 
 Responses respect `UM_MAX_OUTPUT_BYTES` / `--max-bytes`, measured on the actual
-serialized output including the newline and honoring `--pretty`. A note is
-always returned whole. If the first complete note plus its response envelope
+serialized output including the newline and honoring `--pretty` for `tree`.
+`tree` returns each note whole; `read --format annotated` and `compact` can
+paginate within a note at block boundaries. If the first complete note plus its response envelope
 cannot fit, `tree` returns `LIMIT_EXCEEDED` with no partial note.
 The top-level response always reports `truncated`, `complete`, `skipped` and
 `next_cursor`. A budget-limited response has `truncated: true`,

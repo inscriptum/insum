@@ -341,24 +341,23 @@ impl Projection {
                                 cell_out.push_str(&self.render_inline_nodes(grandchild, doc));
                             } else {
                                 cell_out.push_str(&self.pointer_anchor(&grandchild.pointer, false));
-                                let content = self.cell_child_inline(grandchild, doc, children_of);
                                 // A markdown table cell already has a base `-`
                                 // in the old inline list shape. Remove that
                                 // prefix only when the cell itself begins with
                                 // a list; mixed paragraph/list cells retain it.
-                                if self.anchors
+                                let normalize_list = self.anchors
                                     && begins_with_list
                                     && child_index == 0
                                     && matches!(
                                         grandchild.node_type.as_str(),
                                         "bulletList" | "taskList" | "orderedList"
-                                    )
-                                {
-                                    cell_out
-                                        .push_str(content.strip_prefix("- ").unwrap_or(&content));
-                                } else {
-                                    cell_out.push_str(&content);
-                                }
+                                    );
+                                cell_out.push_str(&self.cell_child_inline(
+                                    grandchild,
+                                    doc,
+                                    children_of,
+                                    normalize_list,
+                                ));
                             }
                         }
                         if cell_out.trim().is_empty() {
@@ -493,11 +492,19 @@ impl Projection {
         child: &BlockEntry,
         doc: &Value,
         children_of: &HashMap<&str, Vec<&BlockEntry>>,
+        normalize_list: bool,
     ) -> String {
         match child.node_type.as_str() {
             "bulletList" | "taskList" | "orderedList" => {
                 let mut parts = Vec::new();
                 self.inline_list_lines(child, doc, children_of, "- ", &mut parts);
+                if normalize_list {
+                    for line in &mut parts {
+                        if let Some(normalized) = line.strip_prefix("- ") {
+                            *line = normalized.to_owned();
+                        }
+                    }
+                }
                 if parts.is_empty() {
                     self.service_marker(&format!(
                         "um:unrendered type=\"{}\" pointer=\"{}\"",
@@ -889,6 +896,7 @@ mod tests {
                                     json!({"type": "listItem", "content": [paragraph(&[text("вложенный")])]}),
                                 ]}),
                             ]}),
+                            json!({"type": "listItem", "content": [paragraph(&[text("второй")])]}),
                         ]}),
                     ]}),
                 ]}),
@@ -896,7 +904,7 @@ mod tests {
         ]});
         let annotated = render(&doc, true);
         assert!(
-            annotated.contains("- пункт<br>-   - вложенный"),
+            annotated.contains("- пункт<br>  - вложенный<br>- второй"),
             "{annotated}"
         );
         assert!(!annotated.contains("| - - пункт"));

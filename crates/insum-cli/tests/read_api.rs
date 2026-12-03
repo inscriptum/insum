@@ -1508,6 +1508,45 @@ fn tree_compact_and_pretty_budget_boundaries_cover_next_and_final_pages() {
     }
 }
 
+#[test]
+fn tree_uses_final_response_when_cursor_metadata_exceeds_budget() {
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("small-multi.um");
+    let notes = (1..=2)
+        .map(|i| fixtures::FixtureNote::plain_page(&fixtures::ulid_seq(i), &format!("n{i}"), &[]))
+        .collect::<Vec<_>>();
+    fixtures::write_um(&file, &notes).expect("write fixture");
+    let file_arg = file.to_string_lossy().into_owned();
+
+    for pretty in [false, true] {
+        let mut full_cmd = insum();
+        if pretty {
+            full_cmd.arg("--pretty");
+        }
+        let full = full_cmd
+            .args(["tree", &file_arg, "--max-bytes", "100000"])
+            .output()
+            .unwrap();
+        assert!(full.status.success());
+
+        let budget = full.stdout.len().to_string();
+        let mut bounded_cmd = insum();
+        if pretty {
+            bounded_cmd.arg("--pretty");
+        }
+        let bounded = bounded_cmd
+            .args(["tree", &file_arg, "--max-bytes", &budget])
+            .output()
+            .unwrap();
+        assert!(
+            bounded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&bounded.stderr)
+        );
+        assert_eq!(bounded.stdout, full.stdout);
+    }
+}
+
 /// Hostile attrs must not break the budget.
 #[test]
 fn tree_caps_hostile_attrs() {

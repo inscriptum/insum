@@ -1,4 +1,5 @@
 //! Exact state queries over property rows and table cells.
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use crate::support::{
@@ -47,6 +48,16 @@ pub fn run(options: &QueryOptions<'_>, limits: &Limits) -> Result<Value, UmError
         options.paths.to_vec()
     };
     let (files, walk) = collect_files(&paths, options.hidden)?;
+    // A symlink and its target may each be discovered as distinct paths.
+    // Deduplicate by resolved identity, while keeping the first path spelling
+    // for output and cursor snapshots.
+    let mut identities = HashSet::new();
+    let files: Vec<_> = files
+        .into_iter()
+        .filter(|path| {
+            identities.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()))
+        })
+        .collect();
     let budget = limits.output_bytes(options.max_bytes);
     let cap = options.limit.min(limits.max_search_matches);
     if cap == 0 {
@@ -376,7 +387,13 @@ pub fn render_text(value: &Value) -> String {
                 .and_then(Value::as_str)
                 .unwrap_or(".note");
             let rev = item.get("note_rev").and_then(Value::as_str).unwrap_or("?");
-            out.push_str(&format!("{path} — {title} [{id}]\n  note_rev: {rev}\n"));
+            out.push_str(&format!(
+                "{} — {} [{}]\n  note_rev: {}\n",
+                escape_text(path),
+                escape_text(title),
+                escape_text(id),
+                escape_text(rev)
+            ));
             for hit in item
                 .get("properties")
                 .and_then(Value::as_array)
@@ -385,9 +402,9 @@ pub fn render_text(value: &Value) -> String {
             {
                 out.push_str(&format!(
                     "  property {} = {} ({})\n",
-                    hit["name"].as_str().unwrap_or("?"),
-                    hit["value"].as_str().unwrap_or(""),
-                    hit["pointer"].as_str().unwrap_or("?")
+                    escape_text(hit["name"].as_str().unwrap_or("?")),
+                    escape_text(hit["value"].as_str().unwrap_or("")),
+                    escape_text(hit["pointer"].as_str().unwrap_or("?"))
                 ));
             }
             for hit in item
@@ -404,8 +421,8 @@ pub fn render_text(value: &Value) -> String {
                     .map(|m| {
                         format!(
                             "{} = {}",
-                            m["column"].as_str().unwrap_or("?"),
-                            m["value"].as_str().unwrap_or("")
+                            escape_text(m["column"].as_str().unwrap_or("?")),
+                            escape_text(m["value"].as_str().unwrap_or(""))
                         )
                     })
                     .collect::<Vec<_>>()
@@ -415,12 +432,12 @@ pub fn render_text(value: &Value) -> String {
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
-                    .map(|cell| cell.get("text").and_then(Value::as_str).unwrap_or(""))
+                    .map(|cell| escape_text(cell.get("text").and_then(Value::as_str).unwrap_or("")))
                     .collect::<Vec<_>>()
                     .join(" | ");
                 out.push_str(&format!(
                     "  table row {} ({matched}): {row_values}\n",
-                    hit["row_pointer"].as_str().unwrap_or("?")
+                    escape_text(hit["row_pointer"].as_str().unwrap_or("?"))
                 ));
             }
         }
@@ -429,8 +446,8 @@ pub fn render_text(value: &Value) -> String {
         for item in skipped {
             out.push_str(&format!(
                 "skipped {}: {}\n",
-                item["path"].as_str().unwrap_or("?"),
-                item["error"]["message"].as_str().unwrap_or("read error")
+                escape_text(item["path"].as_str().unwrap_or("?")),
+                escape_text(item["error"]["message"].as_str().unwrap_or("read error"))
             ));
         }
     }
@@ -438,10 +455,12 @@ pub fn render_text(value: &Value) -> String {
         for warning in warnings {
             out.push_str(&format!(
                 "warning {}: {}\n",
-                warning["code"].as_str().unwrap_or("UNKNOWN"),
-                warning["message"]
-                    .as_str()
-                    .unwrap_or("projection incomplete")
+                escape_text(warning["code"].as_str().unwrap_or("UNKNOWN")),
+                escape_text(
+                    warning["message"]
+                        .as_str()
+                        .unwrap_or("projection incomplete")
+                )
             ));
         }
     }
@@ -463,6 +482,20 @@ pub fn render_text(value: &Value) -> String {
         "complete: {}\n",
         value["complete"].as_bool().unwrap_or(false)
     ));
+    out
+}
+
+/// Keep terminal output on its intended lines and prevent control-sequence
+/// injection from document content or filesystem names.
+fn escape_text(value: &str) -> String {
+    let mut out = String::new();
+    for ch in value.chars() {
+        if ch.is_control() || ch == '\\' || matches!(ch, '\u{2028}' | '\u{2029}') {
+            out.extend(ch.escape_default());
+        } else {
+            out.push(ch);
+        }
+    }
     out
 }
 
@@ -510,5 +543,31 @@ mod tests {
         assert_eq!(rendered["code"], "READ_TORN");
         assert!(rendered["hint"].is_string());
         assert_eq!(rendered["details"]["cause"], "absent");
+    }
+
+    #[test]
+    fn text_output_escapes_control_characters_in_all_data_fields() {
+        let value = json!({
+            "matches": [{
+                "path": "dir/evil\n\u{1b}[31m.um",
+                "title": "Задача\rforged",
+                "note_id": "id\tforged",
+                "note_rev": "rev\u{7f}",
+                "properties": [{"name":"name\nforged","value":"value\u{1b}x","pointer":"/a\rb"}],
+                "tables": [{"row_pointer":"/rows\n1", "matched":[{"column":"col\tumn","value":"val\nue"}], "cells":[{"text":"cell\u{1b}[2J"}]}]
+            }],
+            "skipped": [{"path":"bad\npath", "error":{"message":"oops\u{1b}c"}}],
+            "warnings": [{"code":"WARN\nforged", "message":"bad\rnews"}],
+            "truncated": false,
+            "complete": true
+        });
+        let rendered = render_text(&value);
+        assert!(!rendered.chars().any(|ch| ch.is_control() && ch != '\n'));
+        assert!(rendered.contains(r"dir/evil\n\u{1b}[31m.um"));
+        assert!(rendered.contains(r"value\u{1b}x"));
+        assert!(rendered.contains(r"bad\rnews"));
+        assert!(rendered.contains("Задача"));
+        // Only the renderer's own record separators remain actual newlines.
+        assert_eq!(rendered.lines().count(), 8);
     }
 }

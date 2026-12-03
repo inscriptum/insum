@@ -753,9 +753,15 @@ fn normalize_schema_args(
     if !schema_supported || schema_args.is_empty() {
         return args;
     }
+    let mut action_index = command_index + 1;
+    if command == "page" {
+        while args.get(action_index).is_some_and(|arg| arg == "--pretty") {
+            action_index += 1;
+        }
+    }
     let insertion_index =
-        if command == "page" && args.get(command_index + 1).is_some_and(|arg| arg == "add") {
-            command_index + 2
+        if command == "page" && args.get(action_index).is_some_and(|arg| arg == "add") {
+            action_index + 1
         } else {
             command_index + 1
         };
@@ -928,6 +934,26 @@ mod tests {
         assert_eq!(
             normalize(&["insum", "--schema=custom.json", "page", "add", "x.um"]),
             ["insum", "page", "add", "--schema=custom.json", "x.um"]
+        );
+        assert_eq!(
+            normalize(&[
+                "insum",
+                "--schema",
+                "schema.json",
+                "page",
+                "--pretty",
+                "add",
+                "x.um"
+            ]),
+            [
+                "insum",
+                "page",
+                "--pretty",
+                "add",
+                "--schema",
+                "schema.json",
+                "x.um"
+            ]
         );
         assert_eq!(
             normalize(&["insum", "--", "validate", "--help"]),

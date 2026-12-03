@@ -208,6 +208,29 @@ fn property_query_and_cursor_are_deterministic_and_revision_bound() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn query_counts_a_symlink_and_target_as_one_physical_source() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("page.um");
+    let alias = dir.path().join("alias.um");
+    let note = fixtures::FixtureNote::title_page_v3(
+        &fixtures::ulid_seq(1),
+        "one",
+        &[fixtures::note_property("Status", &["open"])],
+        &[],
+    );
+    fixtures::write_um(&target, &[note]).unwrap();
+    symlink(&target, &alias).unwrap();
+    let target = target.to_str().unwrap();
+    let alias = alias.to_str().unwrap();
+
+    let result = run(&["query", "--where", "property:Status=open", target, alias]);
+    assert_eq!(result["matches"].as_array().unwrap().len(), 1);
+}
+
 #[test]
 fn table_predicates_must_match_one_row() {
     let dir = TempDir::new().unwrap();

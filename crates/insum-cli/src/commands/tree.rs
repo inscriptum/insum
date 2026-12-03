@@ -121,6 +121,57 @@ pub fn run(
                     vec![best_skipped.expect("cursor carries a skipped note")],
                 ));
             }
+            // Cursor and skipped-note metadata can cost more than the tail
+            // itself. If the first paginated shape misses the budget, try the
+            // complete final response shape before reporting that one note
+            // cannot fit. Retain values only while their serialized response
+            // remains within the output budget.
+            let mut final_notes = vec![full_json];
+            let mut final_compact_size = note_compact_size;
+            let mut final_pretty_size = note_pretty_size;
+            let mut final_complete = final_notes[0]["complete"] == true;
+            let mut final_fits = response_size_with_notes(
+                &rendered,
+                final_compact_size,
+                final_pretty_size,
+                1,
+                Vec::new(),
+                false,
+                final_complete,
+                None,
+                pretty,
+            ) <= budget;
+            let mut tail = pos + 1;
+            while final_fits && tail < reader.len() {
+                let tail_view = reader.read_at(tail)?;
+                let tail_json = note_full(tail_view, depth, text_limit, limits)?;
+                let (compact_size, pretty_size) = note_serialized_sizes(&tail_json);
+                let count = final_notes.len() + 1;
+                let candidate_complete = final_complete && tail_json["complete"] == true;
+                let fits = response_size_with_notes(
+                    &rendered,
+                    final_compact_size + compact_size,
+                    final_pretty_size + pretty_size,
+                    count,
+                    Vec::new(),
+                    false,
+                    candidate_complete,
+                    None,
+                    pretty,
+                ) <= budget;
+                if !fits {
+                    final_fits = false;
+                    break;
+                }
+                final_compact_size += compact_size;
+                final_pretty_size += pretty_size;
+                final_complete = candidate_complete;
+                final_notes.push(tail_json);
+                tail += 1;
+            }
+            if final_fits && tail == reader.len() {
+                return Ok(response(&rendered, final_notes, Vec::new()));
+            }
             return Err(UmError::new(
                 ErrorCode::LimitExceeded,
                 format!("the first complete tree note and response envelope exceed the output budget ({budget} bytes)"),
