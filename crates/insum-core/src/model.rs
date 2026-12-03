@@ -534,9 +534,8 @@ pub(crate) fn title_page_title(doc: &Value) -> Option<String> {
     (!title.is_empty()).then_some(title)
 }
 
-/// Concatenate inline text without node-type discrimination (used for the
-/// title fallback over a heading's inline content).
-fn inline_text_join(inline: &[Value]) -> String {
+/// Join text nodes, hard breaks and wiki-link labels for title extraction.
+pub(crate) fn inline_text_join(inline: &[Value]) -> String {
     inline
         .iter()
         .filter_map(|node| match node.get("type").and_then(Value::as_str) {

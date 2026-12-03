@@ -185,11 +185,13 @@ refresh it from the generated runtime artifact and review the corpus diff.
 
 ## Pagination
 
-Responses respect `UM_MAX_OUTPUT_BYTES` / `--max-bytes`, measured on the actual
-serialized output including the newline and honoring `--pretty` for `tree`.
-`tree` returns each note whole; `read --format annotated` and `compact` can
-paginate within a note at block boundaries. If the first complete note plus its response envelope
-cannot fit, `tree` returns `LIMIT_EXCEEDED` with no partial note.
+`tree` respects `UM_MAX_OUTPUT_BYTES` / `--max-bytes`, measured on the actual
+serialized output including the newline and honoring `--pretty`. It returns
+each note whole; if the first complete note plus its response envelope cannot
+fit, it returns `LIMIT_EXCEEDED` with no partial note. `read --format annotated`
+and `compact` can paginate within a note at block boundaries. When the first
+block exceeds the budget, `read` emits it whole with an oversized-block marker,
+so that page can exceed the limit.
 The top-level response always reports `truncated`, `complete`, `skipped` and
 `next_cursor`. A budget-limited response has `truncated: true`,
 `complete: false`, and an opaque `next_cursor` token; pass it back via
@@ -314,7 +316,7 @@ Only selected and verified pages receive the marker.
   `truncated: true`, `notes_total`/`notes_returned`, an `OUTPUT_BUDGET`
   warning). The write itself always covers every selected note — only
   the report can be partial. The first note plan above the whole budget
-  is emitted whole (the same documented exception `tree` applies to a
+  is emitted whole (the same documented exception `read` applies to a
   single oversized block). There is no cursor pagination: the commit is
   one transaction. The way to the remainder depends on the mode: in a
   dry-run (and on a no-op rerun, `written: false`) the file is untouched,

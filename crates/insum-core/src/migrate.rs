@@ -617,7 +617,7 @@ fn apply_report_truncation(response: &mut Value, report: &Report, committed: boo
     );
 }
 
-/// Response of `migrate-ids` on a `.um` container (§7.2).
+/// Reject ambiguous manifest descriptors before migration selects by path.
 fn ensure_unique_payload_paths(
     descriptors: &[crate::model::NoteDescriptor],
 ) -> Result<(), UmError> {
@@ -636,6 +636,7 @@ fn ensure_unique_payload_paths(
     Ok(())
 }
 
+/// Response of `migrate-ids` on a `.um` container (§7.2).
 pub fn migrate_um(
     path: &Path,
     filters: Option<&[String]>,

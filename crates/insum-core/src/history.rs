@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 use crate::error::{ErrorCode, UmError};
 use crate::limits::Limits;
-use crate::model::Manifest;
+use crate::model::{Manifest, inline_text_join};
 
 /// Upper bound of `--limit` (the safety ceiling; the default is smaller).
 pub const MAX_REVISIONS: usize = 200;
@@ -532,37 +532,9 @@ fn revision_notes(
 
 /// The text of the first noteTitle child (the .note title source).
 fn note_title_text(title_node: &Value) -> Option<String> {
-    fn direct_text(node: &Value, out: &mut String) {
-        match node {
-            Value::String(text) => out.push_str(text),
-            Value::Array(items) => items.iter().for_each(|item| direct_text(item, out)),
-            Value::Object(map) => {
-                if map.get("type").and_then(Value::as_str) == Some("text") {
-                    if let Some(text) = map.get("text").and_then(Value::as_str) {
-                        out.push_str(text);
-                    }
-                    return;
-                }
-                for value in map.values() {
-                    match value {
-                        Value::Array(_) | Value::Object(_) => direct_text(value, out),
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = String::new();
-    if let Some(content) = title_node.get("content") {
-        direct_text(content, &mut out);
-    }
-    let trimmed = out.trim().to_owned();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
-    }
+    let content = title_node.get("content")?.as_array()?;
+    let title = inline_text_join(content);
+    if title.is_empty() { None } else { Some(title) }
 }
 
 fn block_id(node: &Value) -> Option<String> {
@@ -1924,6 +1896,42 @@ mod tests {
                 .iter()
                 .any(|n| n.note_title.as_deref() == Some("Old Title")),
             "the oldest listed revision reports title context"
+        );
+    }
+
+    #[test]
+    fn note_title_filter_matches_wikilinks_and_hard_breaks_like_read() {
+        let dir = tempfile::tempdir().unwrap();
+        git_in(dir.path(), &["init", "--quiet"]);
+        git_in(dir.path(), &["config", "user.email", "test@insum"]);
+        git_in(dir.path(), &["config", "user.name", "insum test"]);
+        let file = dir.path().join("page.note");
+        let doc = json!({"type": "noteDoc", "content": [
+            {"type": "noteTitle", "content": [
+                {"type": "wikiLink", "attrs": {"path": "target.note", "text": "Wiki"}},
+                {"type": "hardBreak"},
+                {"type": "text", "text": "Title "}
+            ]},
+            {"type": "paragraph", "content": [{"type": "text", "text": "body"}]}
+        ]});
+        std::fs::write(&file, serde_json::to_vec(&doc).unwrap()).unwrap();
+        git_in(dir.path(), &["add", "."]);
+        git_in(dir.path(), &["commit", "--quiet", "-m", "create page"]);
+
+        let expected = "Wiki\nTitle ";
+        assert_eq!(
+            crate::model::note_title(None, &doc).as_deref(),
+            Some(expected)
+        );
+        let history = collect(&file, Some(expected), MAX_REVISIONS, &Limits::defaults()).unwrap();
+        assert!(
+            history.revisions.iter().any(|revision| {
+                revision
+                    .notes
+                    .iter()
+                    .any(|note| note.note_title.as_deref() == Some(expected))
+            }),
+            "title-filtered history reports the same extracted title: {history:?}"
         );
     }
 
