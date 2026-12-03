@@ -14,13 +14,14 @@
 //! been applied (document order).
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
 use crate::commit::{
-    StagedFile, ensure_writable_source, payload_bytes, pre_replace_verification, revision_mismatch,
-    rewrite_um_entries,
+    StagedFile, after_source_check, ensure_writable_source, payload_bytes,
+    pre_replace_verification, revision_mismatch, rewrite_um_entries,
 };
 use crate::container::{NoteFile, UmContainer, note_rev_for_file_bytes};
 use crate::error::{ErrorCode, UmError};
@@ -239,8 +240,9 @@ fn parse_package(
         )));
     }
     let mut operations = Vec::with_capacity(ops_value.len());
-    for op_value in ops_value {
-        operations.push(parse_operation(op_value)?);
+    for (index, op_value) in ops_value.iter().enumerate() {
+        operations
+            .push(parse_operation(op_value).map_err(|err| annotate_failed_operation(err, index))?);
     }
     Ok(Package {
         note_id,
@@ -279,12 +281,13 @@ fn parse_operation(value: &Value) -> Result<Operation, UmError> {
                     "operation {op:?} needs a non-empty array `{field}`"
                 ))
             })?;
-        for node in array {
+        for (index, node) in array.iter().enumerate() {
             if !node.is_object() {
                 return Err(invalid_node(format!(
                     "operation {op:?} carries a node that is not a JSON object"
                 )));
             }
+            reject_bare_text(node, &format!("/{field}/{index}"), value)?;
         }
         Ok(array.clone())
     };
@@ -298,6 +301,7 @@ fn parse_operation(value: &Value) -> Result<Operation, UmError> {
                     "operation \"replace\" carries a node that is not a JSON object",
                 ));
             }
+            reject_bare_text(node, "/node", value)?;
             Ok(Operation::Replace {
                 id: id("id")?,
                 node: node.clone(),
@@ -313,6 +317,11 @@ fn parse_operation(value: &Value) -> Result<Operation, UmError> {
             nodes: nodes("nodes")?,
         }),
         "append_child" => {
+            if object.contains_key("id") {
+                return Err(invalid_operation("`append_child` takes the `parent_id` selector")
+                    .with_hint("Use `parent_id` for the target container, or `parent_id: null` for the document root.")
+                    .with_details(json!({ "target_container": input_target(value) })));
+            }
             let parent_id = match object.get("parent_id") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
@@ -377,12 +386,13 @@ fn parse_operation(value: &Value) -> Result<Operation, UmError> {
                 .ok_or_else(|| {
                     invalid_operation("operation \"replace_content\" needs array `content`")
                 })?;
-            for node in content {
+            for (index, node) in content.iter().enumerate() {
                 if !node.is_object() {
                     return Err(invalid_node(
                         "operation \"replace_content\" carries a content node that is not a JSON object",
                     ));
                 }
+                reject_bare_text(node, &format!("/content/{index}"), value)?;
             }
             Ok(Operation::ReplaceContent {
                 id: id("id")?,
@@ -494,6 +504,40 @@ fn parse_operation(value: &Value) -> Result<Operation, UmError> {
         other => Err(invalid_operation(format!(
             "unknown operation {other:?} (supported: replace, delete, insert_before, insert_after, append_child, set_attrs, replace_content, set_property, set_table_cell, upsert_table_row; set_text and move are not in v1)"
         ))),
+    }
+}
+
+/// `text` is valid only on ProseMirror text nodes. A string field on a
+/// block node is commonly a mistaken shorthand for `content` and would be
+/// silently dropped by the markdown projection.
+fn reject_bare_text(node: &Value, pointer: &str, operation: &Value) -> Result<(), UmError> {
+    if node.get("type").and_then(Value::as_str) != Some("text")
+        && node.get("text").is_some_and(Value::is_string)
+    {
+        return Err(invalid_node(format!(
+            "non-text node at {pointer} carries a string `text`"
+        ))
+        .with_hint("Put the text in `content: [{\"type\":\"text\",\"text\":\"…\"}]`.")
+        .with_details(
+            json!({ "node_pointer": pointer, "target_container": input_target(operation) }),
+        ));
+    }
+    if let Some(children) = node.get("content").and_then(Value::as_array) {
+        for (index, child) in children.iter().enumerate() {
+            reject_bare_text(child, &format!("{pointer}/content/{index}"), operation)?;
+        }
+    }
+    Ok(())
+}
+
+fn input_target(operation: &Value) -> Value {
+    if operation["op"] == "append_child" {
+        match operation.get("parent_id").or_else(|| operation.get("id")) {
+            None | Some(Value::Null) => json!({ "id": null, "pointer": "" }),
+            Some(id) => json!({ "id": id }),
+        }
+    } else {
+        json!({ "id": operation["id"] })
     }
 }
 
@@ -623,13 +667,10 @@ fn node_at_mut<'a>(doc: &'a mut Value, path: &[usize]) -> &'a mut Value {
     current
 }
 
-/// The content array holding the node at `path` (`path` points at a block
-/// inside it).
-fn content_array_mut<'a>(doc: &'a mut Value, parent_path: &[usize]) -> &'a mut Vec<Value> {
-    node_at_mut(doc, parent_path)
-        .get_mut("content")
-        .and_then(Value::as_array_mut)
-        .expect("the resolved target lives in a content array")
+fn child_count(node: &Value) -> usize {
+    node.get("content")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
 }
 
 /// Occurrence counts of every `attrs.<id_key>` in the document: the
@@ -705,6 +746,53 @@ fn check_input_ids(
 // Engine (§8.3, §8.4): sequential application to the working copy
 // ---------------------------------------------------------------------------
 
+struct ContentTrace<'a> {
+    schema: &'a PmSchema,
+    title_loss: bool,
+    operation_index: usize,
+    edits: Vec<ContentEdit>,
+}
+
+struct ContentEdit {
+    operation_index: usize,
+    parent: Vec<usize>,
+    removed: Range<usize>,
+    inserted: usize,
+    introduced_mismatch: bool,
+}
+
+impl ContentTrace<'_> {
+    fn invalid(&self, node: &Value, path: &[usize]) -> bool {
+        if self.title_loss {
+            path.is_empty() && first_root_child_type(node) != Some("noteTitle")
+        } else {
+            self.schema.content_mismatch(node)
+        }
+    }
+
+    // TRAP: later splices can move the rejected container. Follow its path
+    // backwards until it was inserted or its own content became invalid.
+    fn origin(&self, mut path: Vec<usize>) -> Option<usize> {
+        for edit in self.edits.iter().rev() {
+            let Some(relative) = path.strip_prefix(edit.parent.as_slice()) else {
+                continue;
+            };
+            match relative.first().copied() {
+                None if edit.introduced_mismatch => return Some(edit.operation_index),
+                Some(index) if index >= edit.removed.start => {
+                    let inserted_end = edit.removed.start + edit.inserted;
+                    if index < inserted_end {
+                        return Some(edit.operation_index);
+                    }
+                    path[edit.parent.len()] = index - edit.inserted + edit.removed.len();
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
 struct Engine<'a> {
     attrs_key: &'a str,
     addressable: &'a BTreeSet<String>,
@@ -728,6 +816,7 @@ struct Engine<'a> {
     /// block); `build_generation` dedupes, filters and resolves the final
     /// pointers (§8.5 `changed_ids`).
     changed: Vec<String>,
+    content_trace: Option<ContentTrace<'a>>,
 }
 
 impl<'a> Engine<'a> {
@@ -744,6 +833,7 @@ impl<'a> Engine<'a> {
             after_cursor: HashMap::new(),
             max_json_depth,
             changed: Vec::new(),
+            content_trace: None,
         }
     }
 
@@ -777,10 +867,74 @@ impl<'a> Engine<'a> {
 
     fn apply(&mut self, doc: &mut Value, ops: &[Operation]) -> Result<(), UmError> {
         for (index, op) in ops.iter().enumerate() {
+            if let Some(trace) = &mut self.content_trace {
+                trace.operation_index = index;
+            }
             self.apply_one(doc, op)
                 .map_err(|err| annotate_failed_operation(err, index))?;
         }
         Ok(())
+    }
+
+    fn splice_children(
+        &mut self,
+        doc: &mut Value,
+        path: &[usize],
+        range: Range<usize>,
+        children: impl ExactSizeIterator<Item = Value>,
+    ) {
+        let node = node_at_mut(doc, path);
+        let was_invalid = self
+            .content_trace
+            .as_ref()
+            .is_some_and(|trace| trace.invalid(node, path));
+        let inserted = children.len();
+        if !node.get("content").is_some_and(Value::is_array) {
+            node["content"] = Value::Array(Vec::new());
+        }
+        node["content"]
+            .as_array_mut()
+            .expect("content is an array")
+            .splice(range.clone(), children);
+        if let Some(trace) = &mut self.content_trace {
+            trace.edits.push(ContentEdit {
+                operation_index: trace.operation_index,
+                parent: path.to_vec(),
+                removed: range,
+                inserted,
+                introduced_mismatch: !was_invalid && trace.invalid(node, path),
+            });
+        }
+    }
+
+    fn remove_children(&mut self, doc: &mut Value, path: &[usize], removed: &[usize]) {
+        let node = node_at_mut(doc, path);
+        let was_invalid = self
+            .content_trace
+            .as_ref()
+            .is_some_and(|trace| trace.invalid(node, path));
+        let mut removed_iter = removed.iter().copied().peekable();
+        let mut index = 0;
+        node["content"]
+            .as_array_mut()
+            .expect("a projected property row carries a content array")
+            .retain(|_| {
+                let retain = removed_iter.next_if_eq(&index).is_none();
+                index += 1;
+                retain
+            });
+        if let Some(trace) = &mut self.content_trace {
+            let introduced_mismatch = !was_invalid && trace.invalid(node, path);
+            trace
+                .edits
+                .extend(removed.iter().rev().map(|&at| ContentEdit {
+                    operation_index: trace.operation_index,
+                    parent: path.to_vec(),
+                    removed: at..at + 1,
+                    inserted: 0,
+                    introduced_mismatch,
+                }));
+        }
     }
 
     fn apply_one(&mut self, doc: &mut Value, op: &Operation) -> Result<(), UmError> {
@@ -848,8 +1002,15 @@ impl<'a> Engine<'a> {
                     register_id(&mut self.live_ids, new);
                 }
                 let index = *path.last().expect("path is non-empty");
-                let array = content_array_mut(doc, &path[..path.len() - 1]);
-                array[index] = new_node;
+                self.splice_children(
+                    doc,
+                    &path[..path.len() - 1],
+                    index..index + 1,
+                    std::iter::once(new_node),
+                );
+                if self.addressable.contains(&new_type) {
+                    self.note_changed(id);
+                }
                 Ok(())
             }
             Operation::Delete { id } => {
@@ -857,8 +1018,12 @@ impl<'a> Engine<'a> {
                 let mut subtree_ids = Vec::new();
                 collect_ids(node_at(doc, &path), self.attrs_key, &mut subtree_ids);
                 let index = *path.last().expect("path is non-empty");
-                let array = content_array_mut(doc, &path[..path.len() - 1]);
-                array.remove(index);
+                self.splice_children(
+                    doc,
+                    &path[..path.len() - 1],
+                    index..index + 1,
+                    std::iter::empty(),
+                );
                 self.after_cursor.remove(id);
                 for removed in subtree_ids {
                     release_id(&mut self.live_ids, &removed);
@@ -872,10 +1037,12 @@ impl<'a> Engine<'a> {
                     check_input_ids(node, self.attrs_key, &empty, &self.live_ids)?;
                 }
                 let index = *path.last().expect("path is non-empty");
-                let array = content_array_mut(doc, &path[..path.len() - 1]);
-                for (offset, node) in nodes.iter().enumerate() {
-                    array.insert(index + offset, node.clone());
-                }
+                self.splice_children(
+                    doc,
+                    &path[..path.len() - 1],
+                    index..index,
+                    nodes.iter().cloned(),
+                );
                 Ok(())
             }
             Operation::InsertAfter { id, nodes } => {
@@ -886,12 +1053,10 @@ impl<'a> Engine<'a> {
                 }
                 let index = *path.last().expect("path is non-empty");
                 let offset = self.after_cursor.entry(id.clone()).or_insert(0);
-                let array = content_array_mut(doc, &path[..path.len() - 1]);
-                let position = (index + 1 + *offset).min(array.len());
-                for (offset, node) in nodes.iter().enumerate() {
-                    array.insert(position + offset, node.clone());
-                }
+                let parent = &path[..path.len() - 1];
+                let position = (index + 1 + *offset).min(child_count(node_at(doc, parent)));
                 *offset += nodes.len();
+                self.splice_children(doc, parent, position..position, nodes.iter().cloned());
                 Ok(())
             }
             Operation::AppendChild { parent_id, nodes } => {
@@ -899,29 +1064,13 @@ impl<'a> Engine<'a> {
                 for node in nodes {
                     check_input_ids(node, self.attrs_key, &empty, &self.live_ids)?;
                 }
-                match parent_id {
-                    None => {
-                        let array = doc
-                            .get_mut("content")
-                            .and_then(Value::as_array_mut)
-                            .expect("the document root carries a content array");
-                        array.extend(nodes.iter().cloned());
-                    }
-                    Some(parent) => {
-                        let path = self.resolve(doc, parent)?;
-                        let node = node_at_mut(doc, &path);
-                        // a target without a content slot gets an empty one;
-                        // the schema check refuses atom types (§8.3)
-                        if node.get("content").and_then(Value::as_array).is_none() {
-                            node["content"] = Value::Array(Vec::new());
-                        }
-                        let array = node
-                            .get_mut("content")
-                            .and_then(Value::as_array_mut)
-                            .expect("content slot just created");
-                        array.extend(nodes.iter().cloned());
-                    }
-                }
+                let path = parent_id
+                    .as_deref()
+                    .map(|parent| self.resolve(doc, parent))
+                    .transpose()?
+                    .unwrap_or_default();
+                let at = child_count(node_at(doc, &path));
+                self.splice_children(doc, &path, at..at, nodes.iter().cloned());
                 Ok(())
             }
             Operation::SetAttrs { id, set, unset } => {
@@ -1005,8 +1154,8 @@ impl<'a> Engine<'a> {
                 for new in new_ids {
                     register_id(&mut self.live_ids, new);
                 }
-                let node = node_at_mut(doc, &path);
-                node["content"] = Value::Array(content.clone());
+                let count = child_count(node_at(doc, &path));
+                self.splice_children(doc, &path, 0..count, content.iter().cloned());
                 Ok(())
             }
             Operation::SetProperty { name, value } => self.set_property(doc, name, value),
@@ -1124,11 +1273,11 @@ impl<'a> Engine<'a> {
                 "noteProperty rows live on the title page only; the nested row was found by the name scan and is not writable by set_property.",
             ));
         }
-        let row_node = node_at_mut(doc, &row_path);
+        let row_node = node_at(doc, &row_path);
         let row_id = node_id_of(row_node);
         let children = row_node
-            .get_mut("content")
-            .and_then(Value::as_array_mut)
+            .get("content")
+            .and_then(Value::as_array)
             .ok_or_else(|| {
                 UmError::internal("a collected noteProperty row carries a content array")
             })?;
@@ -1143,11 +1292,13 @@ impl<'a> Engine<'a> {
         if value_indexes.is_empty() {
             // a zero-value row gains its first value node — the row's child
             // list changes, the row itself is reported changed
-            children.push(json!({
+            let at = children.len();
+            let new_value = json!({
                 "type": "notePropertyValue",
                 "attrs": {},
                 "content": value_inline_content(value),
-            }));
+            });
+            self.splice_children(doc, &row_path, at..at, std::iter::once(new_value));
             if let Some(id) = &row_id {
                 self.note_changed(id);
             }
@@ -1156,15 +1307,11 @@ impl<'a> Engine<'a> {
         // extra value nodes leave the row (the row's child list changes —
         // report the row too); their IDs are released so a later operation
         // of the package sees the same live set a fresh scan would
-        let removed: Vec<Value> = value_indexes[1..]
-            .iter()
-            .map(|&index| children[index].clone())
-            .collect();
-        let row_child_list_changed = !removed.is_empty();
+        let row_child_list_changed = value_indexes.len() > 1;
         if row_child_list_changed {
             let mut removed_ids = Vec::new();
-            for node in &removed {
-                collect_ids(node, self.attrs_key, &mut removed_ids);
+            for &index in &value_indexes[1..] {
+                collect_ids(&children[index], self.attrs_key, &mut removed_ids);
             }
             for id in &removed_ids {
                 release_id(&mut self.live_ids, id);
@@ -1174,26 +1321,21 @@ impl<'a> Engine<'a> {
         // replaced (unknown inline nodes of the old value disappear — the
         // boundary of the text-only v1 write)
         let first = value_indexes[0];
-        children[first]["content"] = Value::Array(value_inline_content(value));
         if let Some(id) = node_id_of(&children[first]) {
             self.note_changed(&id);
         }
+        let child_count = child_count(&children[first]);
+        self.splice_children(
+            doc,
+            &[row_path[0], first],
+            0..child_count,
+            value_inline_content(value).into_iter(),
+        );
         if row_child_list_changed {
             if let Some(id) = &row_id {
                 self.note_changed(id);
             }
-            let keep_first_value = value_indexes[0];
-            let kept: Vec<Value> = children
-                .iter()
-                .enumerate()
-                .filter(|(index, child)| {
-                    let is_value =
-                        child.get("type").and_then(Value::as_str) == Some("notePropertyValue");
-                    !is_value || *index == keep_first_value
-                })
-                .map(|(_, child)| child.clone())
-                .collect();
-            *children = kept;
+            self.remove_children(doc, &row_path, &value_indexes[1..]);
         }
         Ok(())
     }
@@ -1210,8 +1352,8 @@ impl<'a> Engine<'a> {
         value: &str,
     ) -> Result<(), UmError> {
         let root = doc
-            .get_mut("content")
-            .and_then(Value::as_array_mut)
+            .get("content")
+            .and_then(Value::as_array)
             .ok_or_else(|| UmError::internal("the document root carries a content array"))?;
         // insertion index: after the contiguous run of top-level property
         // rows that follows the title (the title itself is root child 0 —
@@ -1241,7 +1383,7 @@ impl<'a> Engine<'a> {
                 },
             ],
         });
-        root.insert(insert_at, row);
+        self.splice_children(doc, &[], insert_at..insert_at, std::iter::once(row));
         Ok(())
     }
 
@@ -1511,8 +1653,7 @@ impl<'a> Engine<'a> {
         let cell_path = pointer_path(&cell.pointer).ok_or_else(|| {
             UmError::internal(format!("cell pointer {} does not parse", cell.pointer))
         })?;
-        let cell_node = node_at_mut(doc, &cell_path);
-        self.write_cell_text(cell_node, value);
+        self.write_cell_text(doc, &cell_path, value);
         Ok(())
     }
 
@@ -1674,17 +1815,20 @@ impl<'a> Engine<'a> {
                     .last()
                     .is_some_and(|&(index, _)| index >= existing_cells)
                 {
-                    let row_node = node_at_mut(doc, &row_path);
+                    let row_node = node_at(doc, &row_path);
                     let children = row_node
-                        .get_mut("content")
-                        .and_then(Value::as_array_mut)
+                        .get("content")
+                        .and_then(Value::as_array)
                         .ok_or_else(|| {
                             UmError::internal("a projected row carries a content array")
                         })?;
                     let base = children.len();
-                    for _ in existing_cells..width {
-                        children.push(new_table_cell(""));
-                    }
+                    self.splice_children(
+                        doc,
+                        &row_path,
+                        base..base,
+                        (existing_cells..width).map(|_| new_table_cell("")),
+                    );
                     row_children_changed = true;
                     Some(base)
                 } else {
@@ -1696,30 +1840,22 @@ impl<'a> Engine<'a> {
                 // existing child, so both addressing forms stay valid at
                 // the same time
                 for &(column_index, text) in &writes {
-                    let cell_node = match row_entry.cells.get(column_index) {
-                        Some(cell) => {
-                            let cell_path = pointer_path(&cell.pointer).ok_or_else(|| {
-                                UmError::internal(format!(
-                                    "cell pointer {} does not parse",
-                                    cell.pointer
-                                ))
-                            })?;
-                            node_at_mut(doc, &cell_path)
-                        }
+                    let cell_path = match row_entry.cells.get(column_index) {
+                        Some(cell) => pointer_path(&cell.pointer).ok_or_else(|| {
+                            UmError::internal(format!(
+                                "cell pointer {} does not parse",
+                                cell.pointer
+                            ))
+                        })?,
                         None => {
                             let base = padded_base.expect("padding ran for an out-of-run column");
-                            let row_node = node_at_mut(doc, &row_path);
-                            let children = row_node
-                                .get_mut("content")
-                                .and_then(Value::as_array_mut)
-                                .ok_or_else(|| {
-                                    UmError::internal("a projected row carries a content array")
-                                })?;
                             let at = base + (column_index - existing_cells);
-                            &mut children[at]
+                            let mut path = row_path.clone();
+                            path.push(at);
+                            path
                         }
                     };
-                    self.write_cell_text(cell_node, text);
+                    self.write_cell_text(doc, &cell_path, text);
                 }
                 if row_children_changed && let Some(id) = row_entry.id.clone() {
                     self.note_changed(&id);
@@ -1765,12 +1901,13 @@ impl<'a> Engine<'a> {
                         .unwrap_or(last_row_index + 1),
                     RowPosition::Bottom => last_row_index + 1,
                 };
-                let table_node = node_at_mut(doc, &table_path);
+                let table_node = node_at(doc, &table_path);
                 let children = table_node
-                    .get_mut("content")
-                    .and_then(Value::as_array_mut)
+                    .get("content")
+                    .and_then(Value::as_array)
                     .ok_or_else(|| UmError::internal("the table carries a content array"))?;
-                children.insert(insert_at.min(children.len()), new_row);
+                let at = insert_at.min(children.len());
+                self.splice_children(doc, &table_path, at..at, std::iter::once(new_row));
                 Ok(())
             }
         }
@@ -1782,48 +1919,43 @@ impl<'a> Engine<'a> {
     /// the first block is removed, and a cell that does not start with a
     /// paragraph is rebuilt as one fresh paragraph. The cell node, its
     /// attrs and its ID survive — the cell lands in `changed_ids`.
-    fn write_cell_text(&mut self, cell_node: &mut Value, value: &str) {
-        let text = value_inline_content(value);
+    fn write_cell_text(&mut self, doc: &mut Value, cell_path: &[usize], value: &str) {
+        let cell_node = node_at(doc, cell_path);
         let cell_id = node_id_of(cell_node);
-        let empty: Vec<Value> = Vec::new();
         let children = cell_node
             .get("content")
             .and_then(Value::as_array)
-            .unwrap_or(&empty)
-            .clone();
+            .map_or(&[][..], Vec::as_slice);
         let first_is_paragraph = children
             .first()
             .and_then(|block| block.get("type"))
             .and_then(Value::as_str)
             == Some("paragraph");
-        let removed: Vec<Value> = if first_is_paragraph {
-            children[1..].to_vec()
-        } else {
-            children.clone()
-        };
+        let keep = usize::from(first_is_paragraph);
         // release the IDs of every removed block (the kept paragraph, when
         // kept, stays registered)
-        for block in &removed {
+        for block in &children[keep..] {
             let mut subtree_ids = Vec::new();
             collect_ids(block, self.attrs_key, &mut subtree_ids);
             for id in subtree_ids {
                 release_id(&mut self.live_ids, &id);
             }
         }
-        let mut new_children = Vec::with_capacity(1);
+        let child_total = children.len();
+        let text = value_inline_content(value);
         if first_is_paragraph {
-            let mut first = children[0].clone();
-            first["content"] = Value::Array(text);
-            new_children.push(first);
+            let text_count = child_count(&children[0]);
+            let mut paragraph_path = cell_path.to_vec();
+            paragraph_path.push(0);
+            self.splice_children(doc, &paragraph_path, 0..text_count, text.into_iter());
+            self.splice_children(doc, cell_path, 1..child_total, std::iter::empty());
         } else {
-            new_children.push(json!({
+            let paragraph = json!({
                 "type": "paragraph",
                 "attrs": {},
                 "content": text,
-            }));
-        }
-        if let Some(object) = cell_node.as_object_mut() {
-            object.insert("content".to_owned(), Value::Array(new_children));
+            });
+            self.splice_children(doc, cell_path, 0..child_total, std::iter::once(paragraph));
         }
         if let Some(id) = cell_id {
             self.note_changed(&id);
@@ -1950,7 +2082,16 @@ fn build_generation(
     );
     engine.apply(&mut doc, &package.operations)?;
     let operations_applied = package.operations.len();
-    refuse_title_family_loss(doc_source, &doc)?;
+    if let Err(err) = refuse_title_family_loss(doc_source, &doc) {
+        return Err(describe_content_failure(
+            err,
+            &doc,
+            vec![],
+            &ids_before,
+            || trace_content_failure(doc_source, package, rules, addressable, pm, limits, true),
+            attrs_key,
+        ));
+    }
 
     // deleted = IDs present before the package and gone after it
     // (delete ops, replaced subtrees, dropped replace_content content);
@@ -1992,7 +2133,30 @@ fn build_generation(
     let validation =
         validate_note_doc_with_schema(&doc, true, limits, Some(pm), Some(addressable))?;
     if !validation.valid() {
-        return Err(validation_refusal(&validation.errors));
+        let err = validation_refusal(&validation.errors);
+        if err.code == ErrorCode::ContentNotAllowed
+            && let Some(path) = pm.first_content_mismatch(&doc)
+        {
+            return Err(describe_content_failure(
+                err,
+                &doc,
+                path,
+                &ids_before,
+                || {
+                    trace_content_failure(
+                        doc_source,
+                        package,
+                        rules,
+                        addressable,
+                        pm,
+                        limits,
+                        false,
+                    )
+                },
+                attrs_key,
+            ));
+        }
+        return Err(err);
     }
     let warnings = validation
         .warnings
@@ -2008,6 +2172,58 @@ fn build_generation(
         deleted_ids,
         warnings,
     })
+}
+
+fn trace_content_failure<'a>(
+    doc_source: &Value,
+    package: &Package,
+    rules: &'a IdRules,
+    addressable: &'a BTreeSet<String>,
+    schema: &'a PmSchema,
+    limits: &Limits,
+    title_loss: bool,
+) -> Option<ContentTrace<'a>> {
+    let mut doc = doc_source.clone();
+    let attrs_key = rules.attrs_key();
+    let mut ids = Vec::new();
+    collect_ids(&doc, attrs_key, &mut ids);
+    let mut engine = Engine::new(attrs_key, addressable, counts_of(ids), limits.max_depth);
+    engine.content_trace = Some(ContentTrace {
+        schema,
+        title_loss,
+        operation_index: 0,
+        edits: Vec::new(),
+    });
+    engine.apply(&mut doc, &package.operations).ok()?;
+    engine.content_trace
+}
+
+fn describe_content_failure<'a>(
+    mut err: UmError,
+    doc: &Value,
+    path: Vec<usize>,
+    ids_before: &BTreeSet<String>,
+    trace: impl FnOnce() -> Option<ContentTrace<'a>>,
+    attrs_key: &str,
+) -> UmError {
+    let target = node_at(doc, &path);
+    let pointer = path_to_pointer(&path);
+    let node_type = target["type"].as_str().unwrap_or_default();
+    let id = target["attrs"][attrs_key]
+        .as_str()
+        .filter(|id| ids_before.contains(*id));
+    let address = match (id, path.is_empty()) {
+        (Some(id), _) => format!("{node_type} block {id:?} at {pointer}"),
+        (None, true) => format!("{node_type} document root"),
+        (None, false) => format!("{node_type} at {pointer}"),
+    };
+    err.message = format!("{} (container: {address})", err.message);
+    let details = err.details.get_or_insert_with(|| json!({}));
+    details["target_container"] = json!({"id": id, "type": node_type, "pointer": pointer});
+    if let Some(index) = trace().and_then(|trace| trace.origin(path)) {
+        err = annotate_failed_operation(err, index);
+    }
+    err
 }
 
 /// Walk in document order; every addressable block without an ID receives
@@ -2063,7 +2279,8 @@ fn assign_missing_ids(
                 pointer: pointer.to_owned(),
                 node_type,
             });
-        } else if let Some(id) = existing_id
+        } else if addressable.contains(&node_type)
+            && let Some(id) = existing_id
             && changed_wanted.contains(&id)
         {
             changed.push(CreatedBlock {
@@ -2126,7 +2343,7 @@ fn refuse_title_family_loss(doc_source: &Value, doc: &Value) -> Result<(), UmErr
 /// (§10.2, §11): content shape → `CONTENT_NOT_ALLOWED`, unknown types →
 /// `UNSUPPORTED_NODE_TYPE`, node shapes → `INVALID_NODE`, the rest → the
 /// structural code itself. The full diagnostic list travels in `details`.
-fn validation_refusal(diagnostics: &[Diag]) -> UmError {
+pub(crate) fn validation_refusal(diagnostics: &[Diag]) -> UmError {
     let first = diagnostics.first();
     let code = match first.map(|diag| diag.code) {
         Some("CONTENT_MISMATCH") => ErrorCode::ContentNotAllowed,
@@ -2164,7 +2381,7 @@ fn diag_to_warning(diag: &Diag) -> Value {
 /// Resolve the artifact a write runs against: explicit `--schema` or the
 /// plugin runtime artifact of the target's vault. The bundled fallback is
 /// never evidence that writing is allowed; a failed hash check refuses too.
-fn resolve_schema_for_write(
+pub(crate) fn resolve_schema_for_write(
     path: &Path,
     schema: Option<&Path>,
     limits: &Limits,
@@ -2174,7 +2391,7 @@ fn resolve_schema_for_write(
     if resolved.source == SchemaSource::BundledFallback {
         return Err(UmError::new(
             ErrorCode::SchemaUnavailable,
-            "only the bundled fallback schema is applicable here; apply refuses to write without the plugin runtime artifact",
+            "only the bundled fallback schema is applicable here; writing requires the plugin runtime artifact",
         )
         .with_hint(
             "Run inside the vault (the plugin runtime artifact is found next to the plugin), or pass the artifact explicitly with --schema.",
@@ -2183,7 +2400,7 @@ fn resolve_schema_for_write(
     if !resolved.hash_verified {
         return Err(UmError::new(
             ErrorCode::SchemaMismatch,
-            "the schema artifact failed the hash check; apply refuses to write",
+            "the schema artifact failed the hash check; writing requires a verified artifact",
         )
         .with_hint(
             "Re-open the document in Obsidian so the plugin regenerates the runtime artifact, or pass a trusted artifact explicitly with --schema.",
@@ -2193,7 +2410,7 @@ fn resolve_schema_for_write(
 }
 
 /// Write by ID requires the guarantee only the `features.block_ids` marker
-/// carries (§4.6) — `migrate-ids` is its only writer.
+/// carries (§4.6).
 fn block_ids_not_enabled(where_: &str) -> UmError {
     UmError::new(
         ErrorCode::BlockIdsNotEnabled,
@@ -2251,7 +2468,7 @@ pub fn apply_um(
         .expect("parse_package required it for .um");
 
     // plan phase (pre-lock): open, CAS, apply, validate
-    let mut container = UmContainer::open(path, limits)?;
+    let mut container = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_plan = container.file_rev()?;
     let descriptor = container.find_note(&note_id)?.clone();
     if !descriptor.block_ids_enabled() {
@@ -2333,7 +2550,7 @@ fn commit_um_locked(
     loop {
         // fresh generation under the lock (M-1 discipline: everything below
         // reads from THIS open)
-        let mut container = UmContainer::open(path, limits)?;
+        let mut container = after_source_check(path, UmContainer::open(path, limits))?;
         let file_rev_now = container.file_rev()?;
         if file_rev_now != file_rev_snapshot {
             // §8.6 steps 7–8: the file moved on — re-apply onto the fresh
@@ -2515,7 +2732,7 @@ pub fn apply_note_file(
     let package = parse_package(package_bytes, limits, false, if_match)?;
 
     // plan phase (pre-lock): open, CAS, apply, validate
-    let (note_file, raw) = NoteFile::open_with_raw(path, limits, true)?;
+    let (note_file, raw) = after_source_check(path, NoteFile::open_with_raw(path, limits, true))?;
     let marked = note_file
         .note
         .features
@@ -3096,6 +3313,31 @@ mod tests {
     use std::fs;
     use std::sync::LazyLock;
 
+    #[test]
+    fn append_child_rejects_id_instead_of_silently_targeting_root() {
+        let err = parse_operation(&json!({"op":"append_child", "id":"list000001", "nodes":[]}))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidOperation);
+        assert!(err.hint.unwrap().contains("parent_id"));
+    }
+
+    #[test]
+    fn replaced_subtree_rejects_nested_bare_text_field() {
+        let err = parse_operation(&json!({
+            "op":"replace", "id":"list000001", "node": {
+                "type":"bulletList", "content": [{"type":"listItem", "content":[
+                    {"type":"paragraph", "text":"lost"}
+                ]}]
+            }
+        }))
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidNode);
+        assert_eq!(
+            err.details.unwrap()["node_pointer"],
+            "/node/content/0/content/0"
+        );
+    }
+
     /// Live-ID occurrence counts for [`Engine::new`], from one walk over
     /// the working copy.
     fn id_counts(doc: &Value, attrs_key: &str) -> HashMap<String, usize> {
@@ -3127,6 +3369,17 @@ mod tests {
                 "paragraph": {"content": "inline*", "groups": ["block"],
                               "attrs": {"id": {"default": null}}, "marks": [],
                               "addressable": true, "inline_content": true, "searchable": true},
+                "heading": {"content": "inline*", "groups": ["block"],
+                            "attrs": {"id": {"default": null}, "level": {"default": 2}},
+                            "marks": [], "addressable": true, "inline_content": true,
+                            "searchable": true},
+                "blockquote": {"content": "hardBreak+", "groups": ["block"],
+                                "attrs": {"id": {"default": null}}, "marks": [],
+                                "addressable": true, "inline_content": false,
+                                "searchable": false},
+                "hardBreak": {"content": null, "groups": ["inline"], "attrs": {},
+                               "marks": [], "addressable": false,
+                               "inline_content": true, "searchable": false},
                 "text": {"content": null, "groups": ["inline"], "attrs": {},
                          "marks": [], "addressable": false, "inline_content": true,
                          "searchable": false}
@@ -4278,6 +4531,96 @@ mod tests {
         )
         .expect_err("removing the leading noteTitle refuses");
         assert_eq!(err.code, ErrorCode::ContentNotAllowed, "code: {err:?}");
+        let details = err.details.unwrap();
+        assert_eq!(details["operation_index"], 0);
+        assert_eq!(
+            details["target_container"],
+            json!({"id":null,"type":"noteDoc","pointer":""})
+        );
+    }
+
+    #[test]
+    fn replace_of_an_existing_block_is_reported_changed_unless_later_deleted() {
+        let h = Harness::new();
+        let limits = h.limits();
+        let replacement = || Operation::Replace {
+            id: "para1a2b3c".to_owned(),
+            node: serde_json::json!({
+                "type": "heading", "attrs": {"level": 2},
+                "content": [{"type": "text", "text": "replaced"}]
+            }),
+        };
+
+        let generation = build_titled(&h, &limits, vec![replacement()]).unwrap();
+        assert_eq!(generation.changed.len(), 1);
+        assert_eq!(generation.changed[0].id, "para1a2b3c");
+        assert_eq!(generation.changed[0].pointer, "/content/1");
+        assert_eq!(generation.changed[0].node_type, "heading");
+        assert!(generation.created.is_empty());
+        assert!(generation.deleted_ids.is_empty());
+
+        // A later delete wins the response classification: the old ID is
+        // reported as deleted, never simultaneously as changed.
+        let generation = build_titled(
+            &h,
+            &limits,
+            vec![
+                replacement(),
+                Operation::Delete {
+                    id: "para1a2b3c".to_owned(),
+                },
+            ],
+        )
+        .unwrap();
+        assert!(generation.changed.is_empty());
+        assert_eq!(generation.deleted_ids, vec!["para1a2b3c"]);
+    }
+
+    #[test]
+    fn changed_ids_omit_a_preserved_id_on_a_non_addressable_final_node() {
+        let h = Harness::new();
+        let limits = h.limits();
+        let source = serde_json::json!({
+            "type":"noteDoc", "content":[
+                {"type":"noteTitle", "attrs":{"id":"t1tl2e3h4e"},
+                 "content":[{"type":"text", "text":"Alpha"}]},
+                {"type":"blockquote", "attrs":{"id":"blockq0001"},
+                 "content":[{"type":"paragraph", "attrs":{"id":"para1a2b3c"},
+                             "content":[{"type":"text", "text":"old"}]}]}
+            ]
+        });
+        let package = Package {
+            note_id: Some(h.note1.clone()),
+            base_note_rev: format!("sha256:{}", "0".repeat(64)),
+            if_match: None,
+            operations: vec![
+                Operation::Replace {
+                    id: "para1a2b3c".to_owned(),
+                    node: serde_json::json!({"type":"paragraph", "attrs":{},
+                        "content":[{"type":"text", "text":"changed"}]}),
+                },
+                Operation::Replace {
+                    id: "blockq0001".to_owned(),
+                    node: serde_json::json!({"type":"blockquote", "attrs":{}, "content":[
+                        {"type":"hardBreak", "attrs":{"id":"para1a2b3c"}}
+                    ]}),
+                },
+            ],
+        };
+        let generation = build_generation(
+            &source,
+            &package,
+            &h.rules,
+            &h.generator,
+            &h.addressable,
+            &h.pm,
+            &limits,
+        )
+        .unwrap();
+        assert_eq!(generation.changed.len(), 1);
+        assert_eq!(generation.changed[0].id, "blockq0001");
+        assert_eq!(generation.changed[0].node_type, "blockquote");
+        assert!(generation.deleted_ids.is_empty());
     }
 
     /// insert_before ahead of the title displaces it from the root head —
@@ -4300,6 +4643,39 @@ mod tests {
         )
         .expect_err("displacing the leading noteTitle refuses");
         assert_eq!(err.code, ErrorCode::ContentNotAllowed, "code: {err:?}");
+    }
+
+    #[test]
+    fn preexisting_content_mismatch_names_the_container_without_blaming_an_operation() {
+        let h = Harness::new();
+        let mut source = titled_doc();
+        source["content"][1]["content"] = json!([{"type":"paragraph", "content": []}]);
+        let package = Package {
+            note_id: Some(h.note1.clone()),
+            base_note_rev: format!("sha256:{}", "0".repeat(64)),
+            if_match: None,
+            operations: vec![Operation::InsertBefore {
+                id: "para1a2b3c".to_owned(),
+                nodes: vec![json!({"type":"paragraph", "content": []})],
+            }],
+        };
+        let err = build_generation(
+            &source,
+            &package,
+            &h.rules,
+            &h.generator,
+            &h.addressable,
+            &h.pm,
+            &h.limits(),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::ContentNotAllowed);
+        let details = err.details.unwrap();
+        assert!(details.get("operation_index").is_none());
+        assert_eq!(
+            details["target_container"],
+            json!({"id":"para1a2b3c","type":"paragraph","pointer":"/content/2"})
+        );
     }
 
     /// Appending AFTER the title keeps the family: the gate is not a blanket

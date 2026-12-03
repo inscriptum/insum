@@ -15,12 +15,14 @@ use crate::support::{NoteView, Revs, SourceReader, render_path};
 ///.
 const ATTRS_CAP: usize = 2048;
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
     note: &[String],
     depth: Option<usize>,
     text_limit: usize,
     max_bytes: Option<usize>,
+    pretty: bool,
     cursor_token: Option<&str>,
     limits: &Limits,
 ) -> Result<Value, UmError> {
@@ -29,6 +31,7 @@ pub fn run(
         Some(token) => Some(Cursor::decode(token)?),
         None => None,
     };
+    validate_tree_cursor_kind(cursor.as_ref())?;
 
     // The exposed sequence is NOT narrowed by the cursor — pagination
     // must reach every note. The reader parses payloads lazily, so the
@@ -36,12 +39,6 @@ pub fn run(
     let filters = if note.is_empty() { None } else { Some(note) };
     let mut reader = SourceReader::open(path, filters, limits, Revs::Compute)?;
 
-    // Mid-note is determined by the POSITION (block_index > 0), never
-    // by the optional np field — a stripped np cannot deactivate the guards.
-    // validate() enforces the bi⇔np invariant and the unconditional rev
-    // binding after the pinned note is read; paginate_note keeps the
-    // pointer match against the resumed position.
-    let resume_pointer = cursor.as_ref().and_then(|c| c.next_pointer.clone());
     let start_note = cursor.as_ref().map_or(0, |c| c.note_index);
     let budget = limits.output_bytes(max_bytes);
 
@@ -51,20 +48,24 @@ pub fn run(
         ));
     }
 
-    // The budget is per response. Page shape: the first note may be
-    // partial (mid-note cursor); every following note is emitted whole or the
-    // page stops on the note boundary with a cursor to it (the walk
-    // reaches every note instead of silently ending).
-    let mut used: usize = 256; // envelope overhead estimate
-    let mut notes_out = Vec::new();
-    let mut pos = start_note;
+    if cursor.as_ref().is_some_and(|c| c.block_index != 0) {
+        return Err(stale_cursor(
+            "tree cursors can resume only at note boundaries",
+        ));
+    }
 
-    // first note (partial allowed, mid-note cursor)
-    if pos < reader.len() {
+    let mut notes_out = Vec::new();
+    let mut compact_notes_size = 0usize;
+    let mut pretty_notes_size = 0usize;
+    let mut pos = start_note;
+    let mut best_cursor: Option<String> = None;
+    let mut best_skipped: Option<Value> = None;
+
+    while pos < reader.len() {
         let view = reader.read_at(pos)?;
-        if let Some(cursor) = &cursor {
-            // Rev binding is unconditional — the pinned/target note is
-            // read here anyway, so boundary resumes check it too
+        if pos == start_note
+            && let Some(cursor) = &cursor
+        {
             cursor.validate(
                 "tree",
                 &rendered,
@@ -74,68 +75,244 @@ pub fn run(
                 text_limit,
             )?;
         }
-        let resume = resume_pointer.as_deref();
-        let start_block = cursor.as_ref().map_or(0, |c| c.block_index);
-        let (note_json, note_used, has_more) = paginate_note(
-            view,
-            &rendered,
-            pos,
-            start_block,
-            resume,
-            depth,
-            text_limit,
-            budget.saturating_sub(used),
-            limits,
-        )?;
-        used += note_used;
-        notes_out.push(note_json);
-        if has_more {
-            return Ok(json!({
-                "api_version": 1,
-                "path": rendered,
-                "notes": notes_out,
-            }));
-        }
-        pos += 1;
-    }
-
-    // following notes: whole-fit or boundary cursor
-    while pos < reader.len() {
-        let view = reader.read_at(pos)?;
-        let (full_json, full_size) = note_full(view, depth, text_limit, limits)?;
-        if used + full_size < budget {
-            used += full_size + 1;
+        let full_json = note_full(view, depth, text_limit, limits)?;
+        let (note_compact_size, note_pretty_size) = note_serialized_sizes(&full_json);
+        if pos + 1 < reader.len() {
+            let target = reader.read_at(pos + 1)?;
+            let token = Cursor::tree(
+                rendered.clone(),
+                target.note_id.clone(),
+                target.note_rev.clone(),
+                pos + 1,
+                0,
+                depth,
+                text_limit,
+                None,
+            )
+            .encode();
+            let skipped = skipped_note(target);
+            let candidate_size = response_size_with_notes(
+                &rendered,
+                compact_notes_size + note_compact_size + json_string_size(&token) - 4,
+                pretty_notes_size + note_pretty_size + json_string_size(&token) - 4,
+                notes_out.len() + 1,
+                vec![skipped.clone()],
+                true,
+                false,
+                Some(&token),
+                pretty,
+            );
+            if candidate_size <= budget {
+                compact_notes_size += note_compact_size;
+                pretty_notes_size += note_pretty_size;
+                notes_out.push(full_json);
+                best_cursor = Some(token);
+                best_skipped = Some(skipped);
+                pos += 1;
+                continue;
+            }
+            if let Some(token) = best_cursor {
+                let mut notes = notes_out;
+                notes.last_mut().expect("accepted page has a note")["next_cursor"] =
+                    Value::String(token);
+                return Ok(response(
+                    &rendered,
+                    notes,
+                    vec![best_skipped.expect("cursor carries a skipped note")],
+                ));
+            }
+            // Cursor and skipped-note metadata can cost more than the tail
+            // itself. If the first paginated shape misses the budget, try the
+            // complete final response shape before reporting that one note
+            // cannot fit. Retain values only while their serialized response
+            // remains within the output budget.
+            let mut final_notes = vec![full_json];
+            let mut final_compact_size = note_compact_size;
+            let mut final_pretty_size = note_pretty_size;
+            let mut final_complete = final_notes[0]["complete"] == true;
+            let mut final_fits = response_size_with_notes(
+                &rendered,
+                final_compact_size,
+                final_pretty_size,
+                1,
+                Vec::new(),
+                false,
+                final_complete,
+                None,
+                pretty,
+            ) <= budget;
+            let mut tail = pos + 1;
+            while final_fits && tail < reader.len() {
+                let tail_view = reader.read_at(tail)?;
+                let tail_json = note_full(tail_view, depth, text_limit, limits)?;
+                let (compact_size, pretty_size) = note_serialized_sizes(&tail_json);
+                let count = final_notes.len() + 1;
+                let candidate_complete = final_complete && tail_json["complete"] == true;
+                let fits = response_size_with_notes(
+                    &rendered,
+                    final_compact_size + compact_size,
+                    final_pretty_size + pretty_size,
+                    count,
+                    Vec::new(),
+                    false,
+                    candidate_complete,
+                    None,
+                    pretty,
+                ) <= budget;
+                if !fits {
+                    final_fits = false;
+                    break;
+                }
+                final_compact_size += compact_size;
+                final_pretty_size += pretty_size;
+                final_complete = candidate_complete;
+                final_notes.push(tail_json);
+                tail += 1;
+            }
+            if final_fits && tail == reader.len() {
+                return Ok(response(&rendered, final_notes, Vec::new()));
+            }
+            return Err(UmError::new(
+                ErrorCode::LimitExceeded,
+                format!("the first complete tree note and response envelope exceed the output budget ({budget} bytes)"),
+            ).with_hint("Increase --max-bytes; tree cannot paginate without returning a complete note."));
+        } else {
+            let candidate_size = response_size_with_notes(
+                &rendered,
+                compact_notes_size + note_compact_size,
+                pretty_notes_size + note_pretty_size,
+                notes_out.len() + 1,
+                Vec::new(),
+                false,
+                notes_out.iter().all(|n| n["complete"] == true) && full_json["complete"] == true,
+                None,
+                pretty,
+            );
+            if candidate_size > budget {
+                if let Some(token) = best_cursor {
+                    let mut notes = notes_out;
+                    notes.last_mut().expect("accepted page has a note")["next_cursor"] =
+                        Value::String(token);
+                    return Ok(response(
+                        &rendered,
+                        notes,
+                        vec![best_skipped.expect("cursor carries a skipped note")],
+                    ));
+                }
+                return Err(UmError::new(
+                    ErrorCode::LimitExceeded,
+                    format!("the first complete tree note and response envelope exceed the output budget ({budget} bytes)"),
+                ).with_hint("Increase --max-bytes; tree cannot paginate without returning a complete note."));
+            }
             notes_out.push(full_json);
-            pos += 1;
-            continue;
+            return Ok(response(&rendered, notes_out, Vec::new()));
         }
-        // boundary cursor: continue with this note on the next page.
-        // It binds to the TARGET note's revision — the note is already
-        // parsed for the size check, so no extra work is needed.
-        let cursor = Cursor::tree(
-            rendered.clone(),
-            view.note_id.clone(),
-            view.note_rev.clone(),
-            pos,
-            0,
-            depth,
-            text_limit,
-            None,
-        );
-        notes_out.last_mut().expect("a note was just pushed")["next_cursor"] =
-            Value::String(cursor.encode());
-        return Ok(json!({
-            "api_version": 1,
-            "path": rendered,
-            "notes": notes_out,
-        }));
     }
+    let page = response(&rendered, notes_out, Vec::new());
+    if response_size(&page, pretty) > budget {
+        return Err(UmError::new(
+            ErrorCode::LimitExceeded,
+            format!("tree response envelope exceeds the output budget ({budget} bytes)"),
+        )
+        .with_hint("Increase --max-bytes; even the empty response envelope does not fit."));
+    }
+    Ok(page)
+}
 
-    Ok(json!({
+fn skipped_note(view: &NoteView) -> Value {
+    json!({
+        "note_id": view.note_id,
+        "note_title": view.note_title,
+        "note_rev": view.note_rev,
+        "reason": "output budget",
+    })
+}
+
+fn response_size(value: &Value, pretty: bool) -> usize {
+    let bytes = if pretty {
+        serde_json::to_vec_pretty(value)
+    } else {
+        serde_json::to_vec(value)
+    };
+    bytes.map_or(usize::MAX, |bytes| bytes.len() + 1)
+}
+
+/// Return each note's compact size and its pretty-printed size inside the
+/// response's `notes` array.
+fn note_serialized_sizes(note: &Value) -> (usize, usize) {
+    let compact = serde_json::to_vec(note).map_or(usize::MAX, |bytes| bytes.len());
+    // Measure the note in its exact nesting context. The wrapper's only
+    // difference from its empty form is the note plus the array's 8 bytes of
+    // pretty indentation/newlines.
+    let full =
+        serde_json::to_vec_pretty(&json!({"notes":[note]})).map_or(usize::MAX, |bytes| bytes.len());
+    let empty =
+        serde_json::to_vec_pretty(&json!({"notes":[]})).map_or(usize::MAX, |bytes| bytes.len());
+    let embedded_pretty = full.saturating_sub(empty).saturating_sub(8);
+    (compact, embedded_pretty)
+}
+
+fn json_string_size(value: &str) -> usize {
+    // Cursor strings use the base64url alphabet, so JSON escaping adds no
+    // bytes beyond the two quotes.
+    value.len() + 2
+}
+
+/// Exact size of the response after inserting `note_count` note values into
+/// an otherwise identical empty response shell. `notes_*_size` sums each
+/// note's serialized size; for a non-final page the last note's null cursor
+/// has already been replaced by the cursor string.
+#[allow(clippy::too_many_arguments)]
+fn response_size_with_notes(
+    path: &str,
+    compact_notes_size: usize,
+    pretty_notes_size: usize,
+    note_count: usize,
+    skipped: Vec<Value>,
+    truncated: bool,
+    complete: bool,
+    next_cursor: Option<&str>,
+    pretty: bool,
+) -> usize {
+    let mut shell = response(path, Vec::new(), skipped);
+    shell["truncated"] = Value::Bool(truncated);
+    shell["complete"] = Value::Bool(complete);
+    if let Some(token) = next_cursor {
+        shell["next_cursor"] = Value::String(token.to_owned());
+    }
+    let base_size = response_size(&shell, pretty);
+    let notes_size = if pretty {
+        if note_count == 0 {
+            0
+        } else {
+            pretty_notes_size + 8 + 6 * (note_count - 1)
+        }
+    } else if note_count == 0 {
+        0
+    } else {
+        compact_notes_size + note_count - 1
+    };
+    base_size.saturating_add(notes_size)
+}
+
+fn response(path: &str, notes: Vec<Value>, skipped: Vec<Value>) -> Value {
+    let next_cursor = notes
+        .iter()
+        .rev()
+        .find_map(|note| note.get("next_cursor").and_then(Value::as_str));
+    let truncated = next_cursor.is_some();
+    let notes_complete = notes
+        .iter()
+        .all(|note| note.get("complete") == Some(&Value::Bool(true)));
+    json!({
         "api_version": 1,
-        "path": rendered,
-        "notes": notes_out,
-    }))
+        "path": path,
+        "notes": notes,
+        "truncated": truncated,
+        "complete": !truncated && skipped.is_empty() && notes_complete,
+        "skipped": skipped,
+        "next_cursor": next_cursor,
+    })
 }
 
 fn stale_cursor(message: &str) -> UmError {
@@ -143,121 +320,21 @@ fn stale_cursor(message: &str) -> UmError {
         .with_hint("Re-run the command without --cursor and paginate from the start.")
 }
 
-/// Emit the first note of the page, blocks cut within the remaining budget;
-/// returns `(json, bytes_used, has_more)`.
-#[allow(clippy::too_many_arguments)]
-fn paginate_note(
-    view: &NoteView,
-    rendered: &str,
-    note_index: usize,
-    start_block: usize,
-    resume_pointer: Option<&str>,
-    depth: Option<usize>,
-    text_limit: usize,
-    budget: usize,
-    limits: &Limits,
-) -> Result<(Value, usize, bool), UmError> {
-    let traversal = insum_core::traverse(&view.doc, depth, limits.max_depth);
-    if traversal.depth_exceeded {
-        return Err(UmError::new(
-            ErrorCode::LimitExceeded,
-            format!("document deeper than UM_MAX_DEPTH ({})", limits.max_depth),
-        ));
-    }
-    // a cursor position past the document would silently produce an empty
-    // `complete` page — treat it as stale instead
-    if start_block >= traversal.blocks.len() && start_block > 0 {
-        return Err(stale_cursor(
-            "cursor block position is past the end of the note",
-        ));
-    }
-    // The pointer recorded with the cursor must match the block at the
-    // resumed position — tampering is stale, not a silent skip
-    if let Some(expected) = resume_pointer
-        && start_block > 0
-        && !traversal
-            .blocks
-            .get(start_block)
-            .is_some_and(|block| block.pointer == expected)
-    {
-        return Err(stale_cursor(
-            "cursor block position does not match the recorded pointer",
-        ));
-    }
-
-    let mut blocks_out: Vec<Value> = Vec::new();
-    let mut used: usize = 384; // note envelope + blocks array overhead
-    let mut has_more = false;
-    // a single block larger than the whole page budget is emitted whole
-    // (documented exception) and reported explicitly
-    let mut oversized: Vec<String> = Vec::new();
-
-    for block in traversal.blocks.iter().skip(start_block) {
-        let entry = block_json(block, text_limit);
-        let entry_size = serde_json::to_string(&entry).map_or(256, |s| s.len() + 1);
-        if !blocks_out.is_empty() && used + entry_size > budget {
-            has_more = true;
-            break;
-        }
-        if blocks_out.is_empty() && used + entry_size > budget {
-            oversized.push(block.pointer.clone());
-        }
-        used += entry_size;
-        blocks_out.push(entry);
-    }
-
-    let children_truncated = traversal.blocks.iter().any(|b| b.children_truncated);
-    let next_cursor = if has_more {
-        let next_index = start_block + blocks_out.len();
-        let next_pointer = traversal
-            .blocks
-            .get(next_index)
-            .map(|block| block.pointer.clone());
-        let cursor = Cursor::tree(
-            rendered.to_owned(),
-            view.note_id.clone(),
-            view.note_rev.clone(),
-            note_index,
-            next_index,
-            depth,
-            text_limit,
-            next_pointer,
-        );
-        Value::String(cursor.encode())
+fn validate_tree_cursor_kind(cursor: Option<&Cursor>) -> Result<(), UmError> {
+    if cursor.is_some_and(|c| c.kind != "tree") {
+        Err(UmError::usage("cursor belongs to another command"))
     } else {
-        Value::Null
-    };
-
-    let complete = !has_more && !children_truncated;
-    let mut note_json = json!({
-        "note_id": view.note_id,
-        "note_title": view.note_title,
-        "note_rev": view.note_rev,
-        "blocks": blocks_out,
-        "complete": complete,
-        "next_cursor": next_cursor,
-    });
-    if !oversized.is_empty() {
-        note_json["oversized_blocks"] = json!(oversized);
+        Ok(())
     }
-    if traversal.unknown_inline {
-        // Text of unknown inline nodes is withheld — no silent losses
-        note_json["warnings"] = json!([{
-            "code": "UNKNOWN_NODE_TYPE",
-            "message": "some blocks contain unknown inline node types; their text is not extracted",
-        }]);
-    }
-    Ok((note_json, used, has_more))
 }
 
-/// The complete JSON of one note with all blocks (no budget cut) — used to
-/// decide whether a following note fits on the page whole.
+/// The complete JSON of one note with all blocks (no budget cut).
 fn note_full(
     view: &NoteView,
     depth: Option<usize>,
     text_limit: usize,
     limits: &Limits,
-) -> Result<(Value, usize), UmError> {
+) -> Result<Value, UmError> {
     let traversal = insum_core::traverse(&view.doc, depth, limits.max_depth);
     if traversal.depth_exceeded {
         return Err(UmError::new(
@@ -285,8 +362,7 @@ fn note_full(
             "message": "some blocks contain unknown inline node types; their text is not extracted",
         }]);
     }
-    let size = serde_json::to_string(&note_json).map_or(384, |s| s.len() + 1);
-    Ok((note_json, size))
+    Ok(note_json)
 }
 
 fn block_json(block: &BlockEntry, text_limit: usize) -> Value {
@@ -339,4 +415,65 @@ fn capped_attrs(block: &BlockEntry) -> (Value, bool) {
         out.insert(key.clone(), value.clone());
     }
     (Value::Object(out), false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrong_cursor_kind_is_usage_error_before_position_checks() {
+        let cursor = Cursor::read("path".into(), None, String::new(), 0, 1, None, 0, None);
+        let err = validate_tree_cursor_kind(Some(&cursor)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Usage);
+    }
+
+    #[test]
+    fn incremental_page_size_matches_serde_for_compact_and_pretty() {
+        let mut first = json!({
+            "note_id": "note-1",
+            "note_title": "A title",
+            "note_rev": "sha256:abc",
+            "blocks": [{"text": "line one\nline two", "complete": true}],
+            "complete": true,
+            "next_cursor": null,
+        });
+        let second = json!({
+            "note_id": "note-2",
+            "note_title": "Another title",
+            "note_rev": "sha256:def",
+            "blocks": [{"text": "plain", "complete": true}],
+            "complete": true,
+            "next_cursor": null,
+        });
+        let skipped = json!({"note_id":"note-3", "reason":"output budget"});
+        let token = "eyJrIjoidHJlZSJ9";
+        first["next_cursor"] = Value::String(token.to_owned());
+        for pretty in [false, true] {
+            let (mut compact_size, mut pretty_size) = note_serialized_sizes(&first);
+            let (second_compact, second_pretty) = note_serialized_sizes(&second);
+            compact_size += second_compact;
+            pretty_size += second_pretty;
+            let expected = response(
+                "some/path",
+                vec![first.clone(), second.clone()],
+                vec![skipped.clone()],
+            );
+            assert_eq!(
+                response_size_with_notes(
+                    "some/path",
+                    compact_size,
+                    pretty_size,
+                    2,
+                    vec![skipped.clone()],
+                    true,
+                    false,
+                    Some(token),
+                    pretty,
+                ),
+                response_size(&expected, pretty),
+                "pretty={pretty}"
+            );
+        }
+    }
 }

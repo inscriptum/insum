@@ -56,6 +56,14 @@ fn artifact_json() -> Value {
                                     "align": {"default": null}},
                           "marks": ["strong"],
                           "addressable": true, "inline_content": true, "searchable": true},
+            "hljsCodeBlock": {"content": "hljsCodeBlockRow+", "groups": ["block"],
+                              "attrs": {"class": {"default": null}, "id": {"default": null}},
+                              "marks": [], "addressable": true,
+                              "inline_content": false, "searchable": false},
+            "hljsCodeBlockRow": {"content": "inline*", "groups": [],
+                                  "attrs": {"class": {"default": null}, "id": {"default": null}},
+                                  "marks": [], "addressable": true,
+                                  "inline_content": true, "searchable": false},
             "bulletList": {"content": "listItem+", "groups": ["block"],
                            "attrs": {"id": {"default": null}}, "marks": [],
                            "addressable": true, "inline_content": false, "searchable": false},
@@ -428,6 +436,106 @@ fn dry_run_plan_matches_the_commit_parity() {
         commit["operations_applied"], plan["operations_validated"],
         "applied ops match the validated ops"
     );
+}
+
+#[test]
+fn replace_changed_ids_cover_dry_run_and_hljs_codeblock_to_paragraph() {
+    let fixture = Fixture::new();
+    let artifact = fixture.artifact();
+    let file = fixture.container();
+    let note = fixture.note1();
+    let target_id = "para000001";
+
+    let rev = note_rev(&mut insum(), &file, &note);
+    let to_code = package(
+        &fixture.dir_path(),
+        Some(&note),
+        &rev,
+        json!([{"op":"replace", "id":target_id, "node":{
+            "type":"hljsCodeBlock", "attrs":{"class":"language-rust"},
+            "content":[{"type":"hljsCodeBlockRow", "attrs":{"class":"l"},
+                        "content":[{"type":"text", "text":"fn main() {}"}]}]
+        }}]),
+    );
+    let dry = insum()
+        .args([
+            "apply",
+            &file,
+            "--ops",
+            &to_code,
+            "--schema",
+            &artifact,
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry.status.success(), "{:?}", stderr_json(&dry));
+    let dry: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(dry["would_change_count"], 1, "{dry}");
+    assert!(dry.get("changed_ids").is_none(), "{dry}");
+    let committed = insum()
+        .args(["apply", &file, "--ops", &to_code, "--schema", &artifact])
+        .output()
+        .unwrap();
+    assert!(committed.status.success(), "{:?}", stderr_json(&committed));
+    let committed: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(
+        committed["changed_ids"],
+        json!([{
+            "id": target_id, "pointer": "/content/2", "type": "hljsCodeBlock"
+        }])
+    );
+    let child_id = committed["created_ids"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let rev = note_rev(&mut insum(), &file, &note);
+    let to_paragraph = package(
+        &fixture.dir_path(),
+        Some(&note),
+        &rev,
+        json!([{"op":"replace", "id":target_id, "node":{
+            "type":"paragraph", "attrs":{},
+            "content":[{"type":"text", "text":"converted"}]
+        }}]),
+    );
+    let dry = insum()
+        .args([
+            "apply",
+            &file,
+            "--ops",
+            &to_paragraph,
+            "--schema",
+            &artifact,
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry.status.success(), "{:?}", stderr_json(&dry));
+    let dry: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(dry["would_change_count"], 1, "{dry}");
+    let committed = insum()
+        .args([
+            "apply",
+            &file,
+            "--ops",
+            &to_paragraph,
+            "--schema",
+            &artifact,
+        ])
+        .output()
+        .unwrap();
+    assert!(committed.status.success(), "{:?}", stderr_json(&committed));
+    let committed: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(
+        committed["changed_ids"],
+        json!([{
+            "id": target_id, "pointer": "/content/2", "type": "paragraph"
+        }])
+    );
+    assert_eq!(committed["created_ids"], json!([]));
+    assert_eq!(committed["deleted_ids"], json!([child_id]));
 }
 
 // ---------------------------------------------------------------------------

@@ -470,6 +470,183 @@ fn selection_by_note_id_migrates_only_that_note() {
     let _ = before;
 }
 
+#[test]
+fn selection_by_exact_title_stamps_only_the_verified_page_marker() {
+    let fixture = Fixture::new();
+    let artifact = fixture.artifact();
+    let file = fixture.container();
+
+    let output = insum()
+        .args([
+            "migrate-ids",
+            &file,
+            "--note",
+            "Beta",
+            "--schema",
+            &artifact,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        response["notes"][0]["note_id"],
+        insum_test_utils::ulid_seq(2)
+    );
+
+    let manifest: Value = serde_json::from_slice(&read_entry(&file, "manifest.json")).unwrap();
+    let markers: Vec<bool> = manifest["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["features"]["block_ids"] == 1)
+        .collect();
+    assert_eq!(markers, vec![false, true]);
+
+    let listing = insum().args(["ls", &file]).output().unwrap();
+    assert!(listing.status.success());
+    let listing: Value = serde_json::from_slice(&listing.stdout).unwrap();
+    assert!(listing.to_string().contains("\"block_ids\":1"));
+}
+
+fn duplicate_note_id_fixture(file: &str) {
+    let mut manifest: Value = serde_json::from_slice(&read_entry(file, "manifest.json")).unwrap();
+    manifest["notes"][1]["id"] = manifest["notes"][0]["id"].clone();
+    patch_entry(
+        file,
+        "manifest.json",
+        &serde_json::to_vec_pretty(&manifest).unwrap(),
+    );
+}
+
+#[test]
+fn distinct_titles_select_both_descriptors_with_the_same_id() {
+    let fixture = Fixture::new();
+    let artifact = fixture.artifact();
+    let file = fixture.container();
+    duplicate_note_id_fixture(&file);
+
+    let output = insum()
+        .args([
+            "migrate-ids",
+            &file,
+            "--note",
+            "Alpha",
+            "--note",
+            "Beta",
+            "--schema",
+            &artifact,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["written"], true);
+    let notes = response["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 2, "both payload paths were selected");
+    assert_eq!(notes[0]["note_id"], notes[1]["note_id"]);
+    assert_ne!(notes[0]["note_title"], notes[1]["note_title"]);
+    assert!(notes.iter().all(|note| note["new_note_rev"].is_string()));
+
+    let manifest: Value = serde_json::from_slice(&read_entry(&file, "manifest.json")).unwrap();
+    let markers: Vec<bool> = manifest["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["features"]["block_ids"] == 1)
+        .collect();
+    assert_eq!(
+        markers,
+        vec![true, true],
+        "complete selection marks both pages"
+    );
+}
+
+#[test]
+fn selecting_one_duplicate_id_title_keeps_the_other_page_unmarked() {
+    let fixture = Fixture::new();
+    let artifact = fixture.artifact();
+    let file = fixture.container();
+    duplicate_note_id_fixture(&file);
+
+    let output = insum()
+        .args([
+            "migrate-ids",
+            &file,
+            "--note",
+            "Beta",
+            "--schema",
+            &artifact,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(response["notes"][0]["note_title"], "Beta");
+
+    let manifest: Value = serde_json::from_slice(&read_entry(&file, "manifest.json")).unwrap();
+    let markers: Vec<bool> = manifest["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["features"]["block_ids"] == 1)
+        .collect();
+    assert_eq!(
+        markers,
+        vec![false, true],
+        "the unselected page stays unmarked"
+    );
+}
+
+#[test]
+fn ambiguous_title_filter_reports_candidate_ids() {
+    let fixture = Fixture::new();
+    let artifact = fixture.artifact();
+    let file = fixture.container();
+    let mut manifest: Value = serde_json::from_slice(&read_entry(&file, "manifest.json")).unwrap();
+    manifest["notes"][1]["title"] = json!("Alpha");
+    patch_entry(
+        &file,
+        "manifest.json",
+        &serde_json::to_vec_pretty(&manifest).unwrap(),
+    );
+
+    let output = insum()
+        .args([
+            "migrate-ids",
+            &file,
+            "--note",
+            "Alpha",
+            "--dry-run",
+            "--schema",
+            &artifact,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    let error = stderr_json(&output);
+    assert_eq!(error["error"]["code"], "NOTE_NOT_FOUND");
+    assert_eq!(error["error"]["details"]["ambiguous"], true);
+    assert_eq!(
+        error["error"]["details"]["ids"].as_array().unwrap().len(),
+        2
+    );
+}
+
 /// m-7: repeating a filter selects the note ONCE (`migrate-ids --note`
 /// takes note ids). Duplicate selections used to be planned twice with
 /// independently generated ids and collided in the rewrite (INTERNAL).
@@ -657,7 +834,20 @@ fn unknown_note_id_is_note_not_found() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(3));
-    assert_eq!(stderr_json(&output)["error"]["code"], "NOTE_NOT_FOUND");
+    let error = stderr_json(&output);
+    assert_eq!(error["error"]["code"], "NOTE_NOT_FOUND");
+    assert!(
+        error["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("exact note title")
+    );
+    assert!(
+        error["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("insum ls")
+    );
 }
 
 #[test]

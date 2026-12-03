@@ -16,6 +16,16 @@ until then this document is the reference for consumers (agents and scripts).
   named arguments are opened directly).
 - Untrusted input: ZIP entry names are validated (no absolute paths, `..`,
   backslashes, duplicates), sizes and totals are enforced on actual data.
+- An initially absent `.um` or `.note` argument returns `FILE_NOT_FOUND`
+  (exit 3) with a path correction hint. If a file disappears after it was
+  found, or its container bytes are empty or cut off, it returns `READ_TORN`
+  (exit 4) with a retry hint for fail-fast commands. `search` reports a torn
+  file discovered during traversal in `skipped` and can exit successfully.
+  This distinction applies to file arguments
+  across commands, including `ls`, `tree`, `read`, `search`, `validate`,
+  `apply`, `migrate-ids`, and `page add`. `history` reads git: a deleted file
+  with committed history still returns that history; an absent path with no
+  matching history returns `FILE_NOT_FOUND`.
 
 ## Commands
 
@@ -26,13 +36,38 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum tree <file> [--note <id>]... [--depth n] [--text-limit n] [--max-bytes n] [--cursor t]` | Flat preorder block listing with JSON Pointers |
 | `insum block get <file> [--note <id>] (--pointer <p>\|--id <id>)` | Full subtree of one block (wire form without `attrs.id`; `--raw` keeps it). `--id` resolves whenever the ID is present in the note; without the `features.block_ids` marker the response carries a `BLOCK_IDS_NOT_GUARANTEED` warning, an absent ID is `BLOCK_NOT_FOUND` |
 | `insum search [-F] [-i] [--limit n] [--context 0..5] <query> [<paths>...]` | Full-text search over inline text; best-effort across files |
+| `insum query --where property:NAME=VALUE [--where table:COLUMN=VALUE] [<paths>...]` | Exact, case-sensitive page-state query; predicates combine with AND |
 | `insum table get <file> [--note <id>] (--index <n>\|--id <id>\|--after-heading <text>) [--where COL=VALUE] [--format json\|markdown] [--max-bytes n]` | Structured read of one table: headers/rows with cell ids and pointers, values by column name; `markdown` is a GFM projection with escaped pipes. Ragged rows, duplicate header names, colspan/rowspan and nested tables surface as warnings — the response contract is documented in `insum table get --help` |
 | `insum read <file> [--note <id>] [--format json\|annotated\|compact] [--with-anchors]` | Whole-note reading; `annotated` emits `<!-- um:pointer -->` anchors; `compact` is the same projection without a single service comment (`--with-anchors` grows them back — the output is byte-identical to `annotated`) |
 | `insum schema [--type <node>] [--schema <file>]` | Show the applicable schema artifact (source, path, hash, validation capability); `--type` shows one node descriptor with its example |
 | `insum validate [--strict] [--hidden] [--schema <file>] <paths>...` | Validation with an explicit level: `structural` or `schema` |
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
-| `insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker (the only writer of the marker) — see the stage-C section below |
+| `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
+| `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
+
+`query --where` is repeatable and splits each predicate at its first `=`.
+Names and values are exact and case-sensitive; an empty value is valid, and
+shell quoting preserves spaces or additional `=` characters. Property
+predicates match property values on the page. All table predicates must match
+cells in the same data row of one table (any table on that page may satisfy
+them); predicates across properties and tables combine with AND. Results are
+deterministic in path and page order. JSON is the default; `--format text`
+prints the same page identity, matches, revision and completeness information
+for terminal use. `--limit` and `--max-bytes` bound output; when truncated,
+resume with the returned `next_cursor`. The cursor binds predicates, input
+paths and a SHA-256 snapshot of scanned note revisions, and becomes stale if
+the sources change. The budget applies to the complete JSON (including
+diagnostics and cursor), pretty JSON, or text output. If an individual match
+cannot fit, the command returns `LIMIT_EXCEEDED`; it never skips ahead to a
+smaller match. Structural table errors are `NOTE_DOC_INVALID` with
+`TABLE_HEADER_DUPLICATE` or `TABLE_ROW_RAGGED` diagnostics. Projection
+warnings appear under `warnings`, with `complete: false`; oversized diagnostic
+lists are summarized by `skipped_omitted` / `warnings_omitted`.
+
+```sh
+insum query --where 'property:Status=review' --where 'table:MR=42' reviews.um
+```
 
 `--note <value>` resolves the value as the note id (ULID) first, then as an
 exact note title; a title matching several notes fails with their ids listed
@@ -70,10 +105,23 @@ one); an unknown type fails with exit 6 and lists the available types.
 
 `insum validate` reports `validation_level` per file and for the whole run:
 
+Schema selection for `validate` is per input file: explicit `--schema`
+applies to every file; otherwise the CLI walks upward from each file for
+`.obsidian/plugins/inscriptum/schema.json`, stopping at the repository
+boundary, then reports the bundled fallback. The response's `schema` object
+identifies `source`, `source_path`, hash, plugin version and validation
+capability for every file whenever an artifact is available. This means the
+same bytes can receive different levels when validated inside and outside a
+vault; pin the artifact with `--schema` for location-independent comparisons.
+If a runtime artifact is found but cannot be loaded, its path is still
+reported and a warning explains why validation stayed structural. In
+particular, structural validity does not imply schema validation.
+
 - `structural` — container, manifest, note JSON structure, limits, ID rules
   for documents marked `features.block_ids`. Applied whenever no verified
-  applicable artifact is found; the bundled fallback is labeled in the
-  report but never lifts the level.
+  applicable runtime or explicitly supplied artifact is found; the bundled fallback is labeled in
+  the report but never lifts the level. Its presence is accompanied by a
+  `SCHEMA_NOT_APPLIED` warning, promoted by `--strict`.
 - `schema` — additionally, the document is validated with
   ProseMirror-parity semantics derived from the artifact (proven by the
   differential corpus): content expressions per node type, children's marks
@@ -93,6 +141,24 @@ one); an unknown type fails with exit 6 and lists the available types.
 `full` is never claimed by this release: it is reserved for validation proven
  by the differential test corpus. With `--strict` every warning becomes an
 error, including artifact configuration warnings (`SCHEMA_MISMATCH`).
+Manifest descriptors whose payload entry is absent are reported as
+`MANIFEST_DANGLING_REF` warnings; `--strict` promotes them to errors. Other
+unreferenced archive entries do not change the validation level.
+
+The compatibility audit on 2026-12-02 compared the plugin generator's
+current 0.19.0 output, the plugin workspace and dev-vault runtime artifacts
+(both 0.18.0), and the bundled 0.14.1 snapshot. All had schema version 1, hash
+`sha256:05ee561d1c02d6441863ba1e9bdcd42e456a6f963f7871aee3b1b72b08dbee96`,
+26 nodes, 10 marks and `validation_capability: partial`; the audited schema
+fields (node and mark definitions included) matched exactly. The only
+metadata difference was `plugin_version`, excluded from `schema_hash` by
+contract. This is an audit result, not a CI dependency on a sibling plugin
+checkout: generate a candidate with the plugin's schema artifact generator
+and pass it as the first argument to
+`node schema-tests/generator/generator.ts /path/to/schema.json` for
+differential corpus generation. Keep the bundled artifact unchanged
+while its schema fingerprint remains equal; when schema fields change,
+refresh it from the generated runtime artifact and review the corpus diff.
 
 ## Output conventions
 
@@ -118,18 +184,20 @@ error, including artifact configuration warnings (`SCHEMA_MISMATCH`).
 
 ## Pagination
 
-Responses respect `UM_MAX_OUTPUT_BYTES` / `--max-bytes` and never cut a JSON
-record in half — with the single-oversized-block exception documented below.
-An incomplete response carries `complete: false` and an opaque `next_cursor`
-token; pass it back via `--cursor`. Cursors are bound to the query options
+`tree` respects `UM_MAX_OUTPUT_BYTES` / `--max-bytes`, measured on the actual
+serialized output including the newline and honoring `--pretty`. It returns
+each note whole; if the first complete note plus its response envelope cannot
+fit, it returns `LIMIT_EXCEEDED` with no partial note. `read --format annotated`
+and `compact` can paginate within a note at block boundaries. When the first
+block exceeds the budget, `read` emits it whole with an oversized-block marker,
+so that page can exceed the limit.
+The top-level response always reports `truncated`, `complete`, `skipped` and
+`next_cursor`. A budget-limited response has `truncated: true`,
+`complete: false`, and an opaque `next_cursor` token; pass it back via
+`--cursor`. `skipped` identifies the whole note deferred at a note boundary.
+Cursors are bound to the query options
 and the revision of the note they continue; a stale cursor fails with exit 7
 instead of silently resuming.
-
-Documented exception: a single block that does not fit into the remaining
-budget is still emitted whole rather than cut — `read --format annotated`
-appends an explicit `<!-- um:oversized-block pointer="..." budget="..." -->`
-marker (the marker records the page budget, not the remainder) and `tree`
-reports the affected pointers in the note's `oversized_blocks` field.
 
 ## Limits
 
@@ -180,23 +248,22 @@ warning, and a single revision that cannot fit is a `LIMIT_EXCEEDED`
 error. The budget applies to the compact JSON document; `--pretty` renders
 larger (a documented systemic property shared by every command).
 
-## Stage C — `migrate-ids` (the marker's only writer)
+## Stage C — `migrate-ids`
 
-`insum migrate-ids <file> [--note <id>]... [--dry-run] [--schema <file>]`
+`insum migrate-ids <file> [--note <id|title>]... [--dry-run] [--schema <file>]`
 assigns guaranteed block IDs to a note's addressable blocks (per the schema
 artifact's `id_rules` grammar — generated IDs are cryptographically random
 and grammar-checked) and stamps `features.block_ids: 1` plus the schema
 fingerprint into the note's metadata: the descriptor's `features` object in
 the `.um` manifest, or the envelope's `features` for a `.note` (a legacy
-`.note` is converted to the envelope shape). `--note` takes note ids
-(repeatable; a repeated filter selects the note once).
+`.note` is converted to the envelope shape). `--note` takes an exact ULID or
+exact, case-sensitive note title (repeatable; a repeated filter selects the
+note once). ULIDs take precedence; ambiguous titles fail with candidate IDs.
+Only selected and verified pages receive the marker.
 
-- **Single writer of the marker.** No other command (and no other tool in
-  this repo) writes `features.block_ids`: the marker is stamped only after
-  the IDs of that exact note have been verified and fixed, together with
-  the schema fingerprint they were verified under. A note whose IDs are
-  already complete still gets the marker — the marker records the
-  verification.
+- The marker records that the page's IDs were verified under the stored
+  schema fingerprint. A page whose IDs are already complete still gets the
+  marker. `page add` sets it on the page it creates.
 - **Schema artifact requirement.** Migration writes only under a verified
   runtime or explicit artifact: the artifact is resolved from the vault
   containing the target file (walk up from the file's directory; stop at a
@@ -248,7 +315,7 @@ the `.um` manifest, or the envelope's `features` for a `.note` (a legacy
   `truncated: true`, `notes_total`/`notes_returned`, an `OUTPUT_BUDGET`
   warning). The write itself always covers every selected note — only
   the report can be partial. The first note plan above the whole budget
-  is emitted whole (the same documented exception `tree` applies to a
+  is emitted whole (the same documented exception `read` applies to a
   single oversized block). There is no cursor pagination: the commit is
   one transaction. The way to the remainder depends on the mode: in a
   dry-run (and on a no-op rerun, `written: false`) the file is untouched,
@@ -306,8 +373,9 @@ package is JSON read from a file or stdin (`-`):
   another block — the root check precedes the conflict scan; descendant
   nodes keep the ordinary rules (`ID_CONFLICT` for a stolen ID).
   `replace` keeps the target's ID while the new root type stays
-  addressable; a non-addressable new root drops it — the ID leaves the
-  note and is reported in `deleted_ids`. Descendants of `replace` /
+  addressable and reports that existing block in `changed_ids` with its
+  final pointer and new type; a non-addressable new root drops it — the ID
+  leaves the note and is reported in `deleted_ids`. Descendants of `replace` /
   `replace_content` may restate IDs that belonged to the replaced
   subtree (they are preserved); new addressable blocks receive
   generator IDs at commit. `set_attrs` must not touch the ID attribute.
@@ -357,6 +425,15 @@ package is JSON read from a file or stdin (`-`):
   on one anchor keep the operation order (no reversal); a deleted block
   fails every later operation on its ID (`BLOCK_NOT_FOUND`, exit 3) — no
   address forwarding, ever.
+- **Addressing and text payloads.** Use `parent_id` with `append_child`.
+  Pass `null` or omit it to append to the document root. Supplying `id`
+  on `append_child` returns `INVALID_OPERATION`, with a hint to use
+  `parent_id`. To insert a table row next to an existing row, use
+  `insert_before` or `insert_after` with that row's `id`.
+  Use `"content": [{"type":"text","text":"Hello"}]` to put text in a
+  block. A string `text` field on any input node whose type differs from
+  `text`, including nodes nested under `content`, returns `INVALID_NODE`
+  with `error.details.node_pointer` relative to the operation.
 - **Schema gate.** The write runs only under a verified runtime or explicit
   artifact (the bundled fallback refuses with `SCHEMA_UNAVAILABLE`, a
   failed hash with `SCHEMA_MISMATCH`) and only on a note that carries the
@@ -365,7 +442,15 @@ package is JSON read from a file or stdin (`-`):
   content-expression violations are `CONTENT_NOT_ALLOWED`, node/mark types
   the artifact does not declare are `UNSUPPORTED_NODE_TYPE`, malformed
   node JSON is `INVALID_NODE` — the full diagnostic list travels in
-  `error.details.diagnostics`. Limits: the package may hold at most
+  `error.details.diagnostics`. For `CONTENT_NOT_ALLOWED`,
+  `error.details.target_container` identifies the container by `type`,
+  `id` (or `null`) and `pointer` in the resulting working copy. The root
+  pointer is the empty string. `error.details.operation_index` locates
+  the zero-based operation that caused the failure when attribution is
+  possible. A mismatch already present in the source can have a container
+  address without an operation index. A rejected input can identify its
+  target by the supplied selector before the document is loaded.
+  The package may hold at most
   `UM_MAX_APPLY_OPS` operations and `UM_MAX_OPS_BYTES` bytes, and its
   JSON nesting may not exceed `UM_MAX_DEPTH` (`LIMIT_EXCEEDED`);
   package envelope violations — non-UTF-8 bytes, unparseable JSON —
@@ -415,6 +500,36 @@ package is JSON read from a file or stdin (`-`):
   `warnings_total`, an `OUTPUT_BUDGET` warning) — the remainder is
   re-derivable with `insum validate`. `--pretty` only reformats.
 
+## Adding a page
+
+`insum page add <file.um> --input <file|-> [--dry-run] [--schema <file>]`
+appends one plain page to an existing container. Pass a full ProseMirror
+`noteDoc` JSON document. Use `-` to read the document from stdin. New pages
+derive their title from the first block when it is a heading, paragraph or
+`noteTitle`. An exact match with an existing page title returns
+`WRITE_CONFLICT` with `details.title` and `details.page_id`.
+
+The command assigns unique block IDs and rejects input carrying `attrs.id`
+with `BLOCK_ID_IMMUTABLE`. It validates against a verified vault runtime
+artifact or the artifact supplied with `--schema`. A runtime artifact that
+only covers the title family's root can still validate the shared nodes and
+marks. In that case the command reports `SCHEMA_FAMILY_UNCOVERED`.
+
+On commit the JSON response includes `api_version`, `applied`, `dry_run`,
+`path`, `page_id`, `new_page_rev`, `old_file_rev`, `new_file_rev`,
+`created_ids` (entries with `id`, `pointer` and `type`) and `warnings`.
+Dry-run reports `applied: false`, `dry_run: true`, `old_file_rev` and
+`would_create_count` with `api_version`, `path` and `warnings`.
+When the lists exceed `UM_MAX_OUTPUT_BYTES`, the response reports
+`truncated: true`, `complete: false`, the list totals and an
+`OUTPUT_BUDGET` warning. Every addressable block still receives its ID.
+
+The write uses the shared lock and preserves the existing pages and ZIP
+entries. A dirty editor lease or occupied lock can return `WRITE_LOCKED`.
+If a concurrent writer changes the file, the command rebuilds from the
+latest revision and checks the title and schema again. Further changes
+after `UM_MAX_COMMIT_RETRIES` return `WRITE_CONFLICT`.
+
 ## Note properties (`props`, read-only)
 
 `insum props <file>` reads the `noteProperty` rows of one page. Without
@@ -453,7 +568,10 @@ the default listing, which stays byte-identical without them.
 
 ## Notes on data fidelity
 
-- Unknown node or mark types are preserved verbatim in outputs derived from
+- `search` matches the visible text of inline text nodes regardless of
+  formatting marks, including code marks; the hit remains attributed to the
+  block that directly contains that text (a paragraph inside a table cell is
+  attributed to that paragraph). Unknown inline node types are preserved verbatim in outputs derived from
   the document and reported as `UNKNOWN_NODE_TYPE` warnings; text behind an
   unknown inline node is withheld (`text_incomplete`) rather than partially
   extracted — search lowers `complete` accordingly, so "zero matches with

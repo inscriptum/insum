@@ -40,6 +40,30 @@ pub struct UmContainer {
 impl UmContainer {
     pub fn open(path: &Path, limits: &Limits) -> Result<Self, UmError> {
         let (file, bytes) = open_non_empty(path)?;
+        Self::from_open_file(path, file, bytes, limits)
+    }
+
+    /// Capture the commit baseline before reading ZIP metadata. A later
+    /// in-place edit must invalidate the baseline even if it finishes
+    /// before the transaction reads the manifest.
+    pub(crate) fn open_with_revision(path: &Path, limits: &Limits) -> Result<Self, UmError> {
+        let (mut file, bytes) = open_non_empty(path)?;
+        let file_rev = hash_file(&mut file, path)?;
+        let mut container = Self::from_open_file(path, file, bytes, limits)?;
+        container.file_rev_cache = Some(file_rev);
+        Ok(container)
+    }
+
+    fn from_open_file(
+        path: &Path,
+        file: File,
+        bytes: u64,
+        limits: &Limits,
+    ) -> Result<Self, UmError> {
+        // Clone the open handle to keep the same generation across an atomic
+        // rename. Each ZIP entry read seeks to its offset, and file_rev cannot
+        // run while an entry reader borrows the archive.
+        let file_handle = file.try_clone().map_err(|err| path_error(path, err))?;
         let mut archive =
             ZipArchive::new(file).map_err(|err| classify_zip_open_error(path, err))?;
         check_archive_safety(&mut archive, limits)?;
@@ -54,7 +78,6 @@ impl UmContainer {
         parts.sort();
         parts.dedup();
 
-        let file_handle = File::open(path).map_err(|err| path_error(path, err))?;
         Ok(Self {
             archive,
             file_handle,
@@ -71,25 +94,7 @@ impl UmContainer {
     /// seek(0) + read), then cached.
     pub fn file_rev(&mut self) -> Result<String, UmError> {
         if self.file_rev_cache.is_none() {
-            let mut handle = &self.file_handle;
-            handle
-                .seek(SeekFrom::Start(0))
-                .map_err(|err| path_error(&self.path, err))?;
-            let mut hasher = Sha256::new();
-            let mut buffer = [0u8; 64 * 1024];
-            loop {
-                let read = handle.read(&mut buffer).map_err(|err| {
-                    UmError::new(
-                        ErrorCode::IoError,
-                        format!("cannot hash {}: {err}", self.path.display()),
-                    )
-                })?;
-                if read == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..read]);
-            }
-            self.file_rev_cache = Some(format_rev(hex(&hasher.finalize())));
+            self.file_rev_cache = Some(hash_file(&mut self.file_handle, &self.path)?);
         }
         Ok(self.file_rev_cache.clone().expect("just cached"))
     }
@@ -120,6 +125,43 @@ impl UmContainer {
                     format!("note {note_id:?} is not in the manifest"),
                 )
             })
+    }
+
+    /// Resolve a note selector consistently across commands: exact manifest
+    /// id first, then exact (case-sensitive) title. Ambiguous titles are
+    /// rejected with candidate ids instead of silently choosing one.
+    pub fn resolve_note(&self, value: &str) -> Result<&NoteDescriptor, UmError> {
+        if let Ok(descriptor) = self.find_note(value) {
+            return Ok(descriptor);
+        }
+        let matches: Vec<&NoteDescriptor> = self
+            .notes_in_order()
+            .into_iter()
+            .filter(|note| note.title.as_deref() == Some(value))
+            .collect();
+        match matches.as_slice() {
+            [descriptor] => Ok(descriptor),
+            [] => Err(UmError::new(
+                ErrorCode::NoteNotFound,
+                format!("note {value:?} is not in the manifest"),
+            )
+            .with_hint(
+                "`--note` takes a note id (ULID) or an exact note title; list notes with `insum ls <file>`",
+            )),
+            many => {
+                let ids: Vec<&str> = many.iter().map(|note| note.id.as_str()).collect();
+                Err(UmError::new(
+                    ErrorCode::NoteNotFound,
+                    format!(
+                        "note title {value:?} is ambiguous: {} notes match (ids: {})",
+                        ids.len(),
+                        ids.join(", ")
+                    ),
+                )
+                .with_hint("Pass the note id (ULID) instead of the title.")
+                .with_details(serde_json::json!({ "ambiguous": true, "ids": ids })))
+            }
+        }
     }
 
     /// Resolve a note descriptor by its payload path — the unique archive
@@ -255,15 +297,22 @@ pub(crate) fn parse_json_limited(
     max_depth: usize,
     parse_error: ErrorCode,
 ) -> Result<Value, UmError> {
+    ensure_json_depth(text, max_depth)?;
+    let deserializer = &mut serde_json::Deserializer::from_str(text);
+    deserializer.disable_recursion_limit();
+    let invalid = |err| UmError::new(parse_error, format!("payload is not valid JSON: {err}"));
+    let value = Value::deserialize(&mut *deserializer).map_err(invalid)?;
+    deserializer.end().map_err(invalid)?;
+    Ok(value)
+}
+
+pub(crate) fn ensure_json_depth(text: &str, max_depth: usize) -> Result<(), UmError> {
     if json_depth_exceeds(text, max_depth) {
         return Err(limit_exceeded(format!(
             "JSON depth exceeds UM_MAX_DEPTH ({max_depth})"
         )));
     }
-    let deserializer = &mut serde_json::Deserializer::from_str(text);
-    deserializer.disable_recursion_limit();
-    Value::deserialize(deserializer)
-        .map_err(|err| UmError::new(parse_error, format!("payload is not valid JSON: {err}")))
+    Ok(())
 }
 
 /// Single-pass scan of the raw JSON text tracking `[`/`{` nesting outside
@@ -338,6 +387,12 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// (§9.3) must see the file the way any other process would.
 pub fn file_sha256(path: &Path) -> Result<String, UmError> {
     let mut file = File::open(path).map_err(|err| path_error(path, err))?;
+    hash_file(&mut file, path)
+}
+
+pub(crate) fn hash_file(file: &mut File, path: &Path) -> Result<String, UmError> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|err| path_error(path, err))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
@@ -363,7 +418,7 @@ fn read_bounded(path: &Path, limits: &Limits) -> Result<Vec<u8>, UmError> {
     // (macOS) and fails on others (Windows: PermissionDenied) — the
     // deterministic data-class verdict must not depend on open(2) behavior
     if std::fs::metadata(path)
-        .map_err(|err| path_error(path, err))?
+        .map_err(|err| initial_path_error(path, err))?
         .is_dir()
     {
         return Err(UmError::new(
@@ -511,7 +566,8 @@ fn limit_exceeded(message: String) -> UmError {
     UmError::new(ErrorCode::LimitExceeded, message)
 }
 
-/// READ_TORN — the container is absent, empty, or cut off mid-write.
+/// READ_TORN — the container disappeared after discovery, is empty, or was
+/// cut off mid-write.
 ///
 /// A reader hitting this is almost certainly racing a non-atomic writer
 /// (e.g. um-build removes the target and re-zips in place): the failure is
@@ -546,9 +602,7 @@ fn path_error(path: &Path, err: std::io::Error) -> UmError {
 }
 
 /// Classify a `stat` failure of a CLI path argument. An absent `.um`/`.note`
-/// is the same transient writer window the container readers report
-/// (READ_TORN, cause `absent`); anything else keeps the plain path
-/// diagnosis. Readers deliberately do NOT consult sidecar locks
+/// is a missing input. Readers deliberately do NOT consult sidecar locks
 /// (`insum_core::lock`): today no writer creates them (um-build is
 /// non-cooperative, `apply` is a later stage), a live lease does not make
 /// the on-disk state unreadable, and READ_TORN detection covers the
@@ -556,11 +610,11 @@ fn path_error(path: &Path, err: std::io::Error) -> UmError {
 pub fn argument_stat_error(path: &Path, err: &std::io::Error) -> UmError {
     if err.kind() == std::io::ErrorKind::NotFound {
         if classify_extension(path).is_some() {
-            torn_error(
-                "absent",
-                path,
-                "container file is absent (possibly being rewritten)".to_owned(),
+            UmError::new(
+                ErrorCode::FileNotFound,
+                format!("file not found: {}", path.display()),
             )
+            .with_hint("Check that the file path is correct and the file exists.")
         } else {
             UmError::new(
                 ErrorCode::PathNotFound,
@@ -620,12 +674,13 @@ fn classify_zip_open_error(path: &Path, err: zip::result::ZipError) -> UmError {
     }
 }
 
-/// Open a file and fail with READ_TORN when it is absent or empty. A
+/// Open a file and fail with FILE_NOT_FOUND when initially absent, or
+/// READ_TORN when it disappears after stat / is empty. A
 /// directory at a `.um` path is NOT_A_ZIP on every platform — a directory
 /// opens like a file on some (macOS) and fails on others (m-14): the
 /// verdict must not depend on open(2) behavior.
 fn open_non_empty(path: &Path) -> Result<(File, u64), UmError> {
-    let metadata = std::fs::metadata(path).map_err(|err| path_error(path, err))?;
+    let metadata = std::fs::metadata(path).map_err(|err| initial_path_error(path, err))?;
     if metadata.is_dir() {
         return Err(UmError::new(
             ErrorCode::NotAZip,
@@ -643,6 +698,18 @@ fn open_non_empty(path: &Path) -> Result<(File, u64), UmError> {
     }
     let file = File::open(path).map_err(|err| path_error(path, err))?;
     Ok((file, bytes))
+}
+
+fn initial_path_error(path: &Path, err: std::io::Error) -> UmError {
+    if err.kind() == std::io::ErrorKind::NotFound && classify_extension(path).is_some() {
+        UmError::new(
+            ErrorCode::FileNotFound,
+            format!("file not found: {}", path.display()),
+        )
+        .with_hint("Check that the file path is correct and the file exists.")
+    } else {
+        path_error(path, err)
+    }
 }
 
 /// A `.note` document opened for reading (legacy raw doc or envelope).
@@ -818,6 +885,36 @@ mod tests {
         assert!(err.hint.is_some(), "READ_TORN carries a hint");
     }
 
+    #[test]
+    fn archive_and_revision_use_the_same_open_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.um");
+        let replacement = dir.path().join("next.um");
+        let id = ulid_seq(1);
+        write_um(
+            &path,
+            &[FixtureNote::title_page(&id, "Original", "First", &[])],
+        )
+        .unwrap();
+        write_um(
+            &replacement,
+            &[FixtureNote::title_page(&id, "Replacement", "Second", &[])],
+        )
+        .unwrap();
+        let original_rev = file_sha256(&path).unwrap();
+        let (file, bytes) = open_non_empty(&path).unwrap();
+        std::fs::rename(&replacement, &path).unwrap();
+        let limits = Limits::defaults();
+        let mut container = UmContainer::from_open_file(&path, file, bytes, &limits).unwrap();
+
+        assert_ne!(file_sha256(&path).unwrap(), original_rev);
+        assert_eq!(container.file_rev().unwrap(), original_rev);
+        let descriptor = container.find_note(&id).unwrap().clone();
+        assert_eq!(descriptor.title.as_deref(), Some("Original"));
+        let note = container.read_note(&descriptor, &limits).unwrap();
+        assert_eq!(note.doc["content"][0]["content"][0]["text"], "Original");
+    }
+
     /// Every truncation of a valid `.um` — including the 1–3 byte stubs —
     /// reports READ_TORN with a cause, never NOTE_NOT_FOUND /
     /// NOTE_FILE_MISSING / MANIFEST_MISSING. (The uncut file opens fine —
@@ -885,17 +982,32 @@ mod tests {
     }
 
     #[test]
-    fn absent_and_empty_report_read_torn() {
+    fn initial_absence_and_post_stat_disappearance_are_distinct() {
         let dir = scratch_dir("absent");
         let limits = Limits::defaults();
 
         let absent = dir.join("missing.um");
-        assert_torn(
-            UmContainer::open(&absent, &limits).map(|_| ()).unwrap_err(),
-            "absent",
+        assert_eq!(
+            UmContainer::open(&absent, &limits)
+                .map(|_| ())
+                .unwrap_err()
+                .code,
+            ErrorCode::FileNotFound
         );
+        assert_eq!(
+            peek_um_manifest(&absent, &limits).unwrap_err().code,
+            ErrorCode::FileNotFound
+        );
+
+        let vanished = dir.join("vanished.um");
+        std::fs::write(&vanished, b"present").unwrap();
+        let _baseline = std::fs::metadata(&vanished).unwrap();
+        std::fs::remove_file(&vanished).unwrap();
         assert_torn(
-            peek_um_manifest(&absent, &limits).map(|_| ()).unwrap_err(),
+            path_error(
+                &vanished,
+                std::io::Error::from(std::io::ErrorKind::NotFound),
+            ),
             "absent",
         );
 
@@ -907,11 +1019,12 @@ mod tests {
         );
 
         let absent_note = dir.join("missing.note");
-        assert_torn(
+        assert_eq!(
             NoteFile::open(&absent_note, &limits, true)
                 .map(|_| ())
-                .unwrap_err(),
-            "absent",
+                .unwrap_err()
+                .code,
+            ErrorCode::FileNotFound
         );
 
         let empty_note = dir.join("empty.note");

@@ -185,8 +185,7 @@ impl NoteDescriptor {
         self.raw.clone()
     }
 
-    /// `features.block_ids == 1` marks documents whose IDs are guaranteed
-    ///; only `insum migrate-ids` writes the marker.
+    /// `features.block_ids == 1` marks documents whose IDs are guaranteed.
     pub fn block_ids_enabled(&self) -> bool {
         self.features
             .as_ref()
@@ -506,18 +505,63 @@ pub fn note_title(manifest_title: Option<&str>, doc: &Value) -> Option<String> {
             first
                 .get("content")
                 .and_then(Value::as_array)
-                .map(|inline| inline_text_join(inline))
+                .and_then(|inline| inline_text_join(inline))
         })
         .filter(|title| !title.is_empty())
 }
 
-/// Concatenate inline text without node-type discrimination (used for the
-/// title fallback over a heading's inline content).
-fn inline_text_join(inline: &[Value]) -> String {
-    inline
-        .iter()
-        .filter_map(|node| node.get("text").and_then(Value::as_str))
-        .collect()
+/// The editor derives a plain page's title from its first block.
+pub(crate) fn plain_page_title_checked(doc: &Value) -> Result<Option<String>, ()> {
+    let Some(first) = doc
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        first.get("type").and_then(Value::as_str),
+        Some("heading" | "paragraph" | "noteTitle")
+    ) {
+        return Ok(None);
+    }
+    let Some(block_content) = first.get("content") else {
+        return Ok(None);
+    };
+    let content = block_content.as_array().ok_or(())?;
+    let title = inline_text_join(content).ok_or(())?;
+    Ok((!title.is_empty()).then_some(title))
+}
+
+/// The editor derives a title page's title from its noteTitle node.
+pub(crate) fn title_page_title_checked(doc: &Value) -> Result<Option<String>, ()> {
+    let Some(title) = doc.get("content").and_then(Value::as_array).and_then(|c| {
+        c.iter()
+            .find(|n| n.get("type").and_then(Value::as_str) == Some("noteTitle"))
+    }) else {
+        return Ok(None);
+    };
+    let Some(title_content) = title.get("content") else {
+        return Ok(None);
+    };
+    let content = title_content.as_array().ok_or(())?;
+    let title = inline_text_join(content).ok_or(())?;
+    Ok((!title.is_empty()).then_some(title))
+}
+
+/// Join text nodes, hard breaks and wiki-link labels for title extraction.
+pub(crate) fn inline_text_join(inline: &[Value]) -> Option<String> {
+    let mut text = String::new();
+    for node in inline {
+        match node.get("type").and_then(Value::as_str) {
+            Some("text") => text.push_str(node.get("text").and_then(Value::as_str)?),
+            Some("hardBreak") => text.push('\n'),
+            Some("wikiLink") => text.push_str(node.get("attrs")?.get("text")?.as_str()?),
+            // Inline content not understood here cannot safely be omitted.
+            _ => return None,
+        }
+    }
+    Some(text)
 }
 
 fn invalid_manifest(message: impl Into<String>) -> UmError {
@@ -664,5 +708,35 @@ mod tests {
             {"type": "paragraph", "content": [{"type": "text", "text": "No heading"}]}
         ]});
         assert_eq!(note_title(None, &bare), None);
+    }
+
+    #[test]
+    fn title_extraction_includes_inline_atoms() {
+        let doc = json!({"type":"noteDoc","content":[{"type":"heading","content":[
+            {"type":"text","text":"Read "},
+            {"type":"wikiLink","attrs":{"path":"target","text":"this"}},
+            {"type":"hardBreak"},
+            {"type":"text","text":"next"}
+        ]}]});
+        assert_eq!(note_title(None, &doc).as_deref(), Some("Read this\nnext"));
+        assert_eq!(
+            plain_page_title_checked(&doc).unwrap().as_deref(),
+            Some("Read this\nnext")
+        );
+        let title_doc = json!({"type":"noteDoc","content":[{"type":"noteTitle","content":[
+            {"type":"wikiLink","attrs":{"path":"target","text":"Label"}}
+        ]}]});
+        assert_eq!(
+            title_page_title_checked(&title_doc).unwrap().as_deref(),
+            Some("Label")
+        );
+
+        let incomplete = json!({"type":"noteDoc","content":[{"type":"heading","content":[
+            {"type":"text","text":"Partial"},
+            {"type":"wikiLink","attrs":{"path":"target"}}
+        ]}]});
+        assert_eq!(note_title(None, &incomplete), None);
+        assert_eq!(plain_page_title_checked(&incomplete), Err(()));
+        assert_eq!(plain_page_title_checked(&incomplete), Err(()));
     }
 }

@@ -9,9 +9,11 @@
 //!   single service comment; projection losses stay explicit as visible
 //!   text markers instead (§3.5 — no silent losses).
 //!
-//! Byte contract: `anchors: true` reproduces the annotated projection
-//! byte-for-byte; `anchors: false` differs only by the removed anchors and
-//! the comment → text marker shape. The projection is a read-only view: it
+//! Byte contract: `anchors: true` preserves the annotated projection's
+//! rendering and marker bytes; `anchors: false` removes anchor comments and
+//! renders comment markers as text markers. Escaping and markdown shaping
+//! can transform document text, so neither mode promises a byte-for-byte
+//! copy of source document values. The projection is a read-only view: it
 //! is never a storage format, has no parser and is never fed to `apply`;
 //! exact reading is JSON. Table cells are escaped by the single GFM shaping
 //! of [`crate::tables::escape_cell_text`] — the read projection does not
@@ -317,11 +319,17 @@ impl Projection {
                         }
                         cell_out.push_str(&self.pointer_anchor(&cell.pointer, false));
                         let mut paragraph_seen = false;
-                        for grandchild in children_of
+                        let cell_children = children_of
                             .get(cell.pointer.as_str())
                             .map(Vec::as_slice)
-                            .unwrap_or(&[])
-                        {
+                            .unwrap_or(&[]);
+                        let begins_with_list = cell_children.first().is_some_and(|child| {
+                            matches!(
+                                child.node_type.as_str(),
+                                "bulletList" | "taskList" | "orderedList"
+                            )
+                        });
+                        for (child_index, grandchild) in cell_children.iter().enumerate() {
                             // W-05: paragraphs are separated (the old
                             // renderer joined them with a space)
                             if paragraph_seen {
@@ -333,10 +341,22 @@ impl Projection {
                                 cell_out.push_str(&self.render_inline_nodes(grandchild, doc));
                             } else {
                                 cell_out.push_str(&self.pointer_anchor(&grandchild.pointer, false));
+                                // A markdown table cell already has a base `-`
+                                // in the old inline list shape. Remove that
+                                // prefix only when the cell itself begins with
+                                // a list; mixed paragraph/list cells retain it.
+                                let normalize_list = self.anchors
+                                    && begins_with_list
+                                    && child_index == 0
+                                    && matches!(
+                                        grandchild.node_type.as_str(),
+                                        "bulletList" | "taskList" | "orderedList"
+                                    );
                                 cell_out.push_str(&self.cell_child_inline(
                                     grandchild,
                                     doc,
                                     children_of,
+                                    normalize_list,
                                 ));
                             }
                         }
@@ -472,11 +492,19 @@ impl Projection {
         child: &BlockEntry,
         doc: &Value,
         children_of: &HashMap<&str, Vec<&BlockEntry>>,
+        normalize_list: bool,
     ) -> String {
         match child.node_type.as_str() {
             "bulletList" | "taskList" | "orderedList" => {
                 let mut parts = Vec::new();
                 self.inline_list_lines(child, doc, children_of, "- ", &mut parts);
+                if normalize_list {
+                    for line in &mut parts {
+                        if let Some(normalized) = line.strip_prefix("- ") {
+                            *line = normalized.to_owned();
+                        }
+                    }
+                }
                 if parts.is_empty() {
                     self.service_marker(&format!(
                         "um:unrendered type=\"{}\" pointer=\"{}\"",
@@ -850,10 +878,65 @@ mod tests {
             ]}),
         ]});
         let compact = render(&doc, false);
-        // the paragraph goes through the inline projection; the flattened
-        // list keeps the annotated cell shape (base indent + item marker)
+        // A paragraph preceding a list keeps its historical base marker.
         assert!(compact.contains("| с **акцентом** - - пункт |\n"));
         assert!(!compact.contains("<!--"));
+    }
+
+    #[test]
+    fn table_cell_starting_with_nested_list_has_single_base_marker_removed() {
+        let doc = json!({ "type": "noteDoc", "content": [
+            json!({"type": "table", "content": [
+                json!({"type": "tableRow", "content": [
+                    json!({"type": "tableCell", "content": [
+                        json!({"type": "bulletList", "content": [
+                            json!({"type": "listItem", "content": [
+                                paragraph(&[text("пункт")]),
+                                json!({"type": "bulletList", "content": [
+                                    json!({"type": "listItem", "content": [paragraph(&[text("вложенный")])]}),
+                                ]}),
+                            ]}),
+                            json!({"type": "listItem", "content": [paragraph(&[text("второй")])]}),
+                        ]}),
+                    ]}),
+                ]}),
+            ]}),
+        ]});
+        let annotated = render(&doc, true);
+        assert!(
+            annotated.contains("- пункт<br>  - вложенный<br>- второй"),
+            "{annotated}"
+        );
+        assert!(!annotated.contains("| - - пункт"));
+    }
+
+    #[test]
+    fn only_annotated_table_lists_drop_the_base_marker() {
+        let doc = json!({ "type": "noteDoc", "content": [
+            json!({"type": "table", "content": [
+                json!({"type": "tableRow", "content": [
+                    json!({"type": "tableCell", "content": [json!({"type": "bulletList", "content": [json!({"type": "listItem", "content": [paragraph(&[text("bullet")])]})]})]}),
+                    json!({"type": "tableCell", "content": [json!({"type": "orderedList", "content": [json!({"type": "listItem", "content": [paragraph(&[text("ordered")])]})]})]}),
+                    json!({"type": "tableCell", "content": [json!({"type": "taskList", "content": [json!({"type": "listItem", "attrs": {"checked": true}, "content": [paragraph(&[text("task")])]})]})]}),
+                ]}),
+            ]}),
+        ]});
+
+        let annotated = render(&doc, true);
+        assert!(annotated.contains("- bullet"));
+        assert!(annotated.contains("1. ordered"));
+        assert!(annotated.contains("[x] task"));
+        assert!(!annotated.contains("- - bullet"));
+        assert!(!annotated.contains("- 1. ordered"));
+        assert!(!annotated.contains("- [x] task"));
+
+        // Compact keeps its established bytes because this format shares
+        // the renderer but is outside the annotated-only change.
+        let compact = render(&doc, false);
+        assert!(
+            compact.contains("| - - bullet | - 1. ordered | - [x] task |\n"),
+            "{compact}"
+        );
     }
 
     #[test]

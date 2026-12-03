@@ -1,8 +1,8 @@
-//! Read resilience: a torn, empty, or absent container answers READ_TORN
-//! (exit 4) from every reading command — never NOTE_NOT_FOUND, which sends
+//! Read resilience: torn or empty containers answer READ_TORN; a missing
+//! input answers FILE_NOT_FOUND — never NOTE_NOT_FOUND, which sends
 //! agents hunting for a wrong note title. `history` is the documented
 //! exception: it reads git, not the live container bytes, and its
-//! absent-path contract (G-03) answers PATH_NOT_FOUND.
+//! absent-path contract (G-03) answers FILE_NOT_FOUND.
 
 use assert_cmd::Command;
 use insum_test_utils::{FixtureNote, ulid_seq, write_um};
@@ -36,6 +36,19 @@ fn assert_torn(args: &[&str], cause: &str) {
         value["error"]["hint"].is_string(),
         "READ_TORN carries a hint: {args:?}"
     );
+}
+
+fn assert_missing(args: &[&str]) {
+    let output = insum().args(args).output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "FILE_NOT_FOUND exits 3: {args:?}"
+    );
+    assert!(output.stdout.is_empty());
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["error"]["code"], "FILE_NOT_FOUND", "args: {args:?}");
+    assert!(value["error"]["hint"].as_str().unwrap().contains("exists"));
 }
 
 /// `search` is best-effort (§11): a torn file lands in `skipped` with its
@@ -130,7 +143,7 @@ fn single_file_commands(path: &str) -> Vec<Vec<&str>> {
 }
 
 #[test]
-fn absent_um_answers_read_torn_for_every_reader() {
+fn absent_um_answers_file_not_found_for_every_reader() {
     let fixture = Fixture::new("absent");
     let path = fixture
         .dir
@@ -138,11 +151,11 @@ fn absent_um_answers_read_torn_for_every_reader() {
         .to_string_lossy()
         .into_owned();
     for args in single_file_commands(&path) {
-        assert_torn(&args, "absent");
+        assert_missing(&args);
     }
     // an absent ARGUMENT path fails the run before any per-file work
-    assert_torn(&["search", "-F", "Alpha", &path], "absent");
-    assert_torn(&["validate", &path], "absent");
+    assert_missing(&["search", "-F", "Alpha", &path]);
+    assert_missing(&["validate", &path]);
 }
 
 #[test]
@@ -175,14 +188,14 @@ fn truncated_um_answers_read_torn_for_every_reader() {
 }
 
 #[test]
-fn note_files_answer_read_torn_when_absent_or_empty() {
+fn note_files_distinguish_absent_from_empty() {
     let fixture = Fixture::new("note");
     let absent = fixture
         .dir
         .join("missing.note")
         .to_string_lossy()
         .into_owned();
-    assert_torn(&["read", &absent], "absent");
+    assert_missing(&["read", &absent]);
     let empty_path = fixture.dir.join("empty.note");
     fs::write(&empty_path, b"").unwrap();
     assert_torn(&["read", &empty_path.to_string_lossy()], "empty");
@@ -252,7 +265,7 @@ fn directory_at_a_container_path_answers_a_deterministic_data_error() {
 /// history reads git, not the live container bytes: a torn working file
 /// serves its (empty, non-git) history like any untracked file — no
 /// container-integrity error, and never NOTE_NOT_FOUND. The absent path
-/// keeps the reviewed G-03 contract (PATH_NOT_FOUND, no git evidence).
+/// keeps the reviewed G-03 contract (FILE_NOT_FOUND, no git evidence).
 #[test]
 fn history_never_answers_note_not_found_on_torn_or_absent() {
     let fixture = Fixture::new("history");
@@ -280,7 +293,7 @@ fn history_never_answers_note_not_found_on_torn_or_absent() {
         .into_owned();
     let output = insum().args(["history", &absent]).output().unwrap();
     assert_eq!(output.status.code(), Some(3), "G-03: absent path exits 3");
-    assert_eq!(stderr_code(&output), "PATH_NOT_FOUND");
+    assert_eq!(stderr_code(&output), "FILE_NOT_FOUND");
 }
 
 /// A `.note` is not a container: torn JSON content answers NOTE_JSON_INVALID

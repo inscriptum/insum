@@ -227,7 +227,7 @@ fn history_missing_file_is_exit_3() {
         .unwrap();
     assert_eq!(output.status.code(), Some(3));
     let value: Value = serde_json::from_slice(&output.stderr).unwrap();
-    assert_eq!(value["error"]["code"], "PATH_NOT_FOUND");
+    assert_eq!(value["error"]["code"], "FILE_NOT_FOUND");
 }
 
 #[test]

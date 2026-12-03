@@ -1,6 +1,6 @@
 //! `migrate-ids` engine (§7.2, stage C): assign guaranteed block IDs to a
-//! note and become the only writer of the `features.block_ids` marker
-//! (§4.6). Business logic lives here; the CLI only shapes input/output.
+//! note and stamp the `features.block_ids` marker (§4.6). Business logic
+//! lives here; the CLI only shapes input/output.
 //!
 //! The write path is transactional: plan → lock → revision recheck →
 //! atomic container rewrite (untouched ZIP entries are copied raw,
@@ -14,8 +14,8 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::commit::{
-    StagedFile, ensure_writable_source, payload_bytes, pre_replace_verification, revision_mismatch,
-    rewrite_um_entries,
+    StagedFile, after_source_check, ensure_writable_source, payload_bytes,
+    pre_replace_verification, revision_mismatch, rewrite_um_entries,
 };
 use crate::container::{NoteFile, UmContainer, note_rev_for_file_bytes};
 use crate::error::{ErrorCode, UmError};
@@ -204,7 +204,11 @@ use crate::schema::addressable_types;
 /// same the plan was built with; unknown fields stay untouched (§12). A
 /// node whose `attrs` exists but is not an object is corrupted input —
 /// returned as an error, never silently skipped (the marker must not lie).
-fn apply_ids(doc: &mut Value, plan: &[MigrateChange], attrs_key: &str) -> Result<(), UmError> {
+pub(crate) fn apply_ids(
+    doc: &mut Value,
+    plan: &[MigrateChange],
+    attrs_key: &str,
+) -> Result<(), UmError> {
     let by_pointer: HashMap<&str, &str> = plan
         .iter()
         .map(|c| (c.pointer.as_str(), c.new_id.as_str()))
@@ -613,6 +617,25 @@ fn apply_report_truncation(response: &mut Value, report: &Report, committed: boo
     );
 }
 
+/// Reject ambiguous manifest descriptors before migration selects by path.
+fn ensure_unique_payload_paths(
+    descriptors: &[crate::model::NoteDescriptor],
+) -> Result<(), UmError> {
+    let mut payload_paths = std::collections::HashSet::with_capacity(descriptors.len());
+    for descriptor in descriptors {
+        if !payload_paths.insert(descriptor.path.as_str()) {
+            return Err(UmError::new(
+                ErrorCode::ManifestInvalid,
+                format!(
+                    "cannot migrate: multiple note descriptors refer to payload path {:?}",
+                    descriptor.path
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Response of `migrate-ids` on a `.um` container (§7.2).
 pub fn migrate_um(
     path: &Path,
@@ -633,20 +656,26 @@ pub fn migrate_um(
     let addressable = addressable_types(&resolved.artifact);
     let generator = IdGenerator::new(IdRules::from_artifact(&resolved.artifact)?);
 
-    let mut container = UmContainer::open(path, limits)?;
+    let mut container = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_before = container.file_rev()?;
 
-    // selection: note ids (--note repeats) or every note needing migration.
-    // A note is selected once even when named repeatedly or through both
-    // its id and its title (m-7): duplicate selections would be planned
-    // twice with independently generated ids and collide in the rewrite.
+    // A payload path is the migration write identity. Shared paths make
+    // manifest descriptors ambiguous for planning and staged validation, so
+    // refuse migration while keeping ordinary container reads available.
+    ensure_unique_payload_paths(&container.manifest.notes)?;
+
+    // selection: note ids/titles (--note repeats) or every note needing
+    // migration. A payload path is the descriptor identity: duplicate note
+    // ids are permitted, so deduplicating by id would silently skip a
+    // distinct page selected by its title. Repeated filters for the same
+    // payload still select it once (m-7).
     let selected: Vec<crate::model::NoteDescriptor> = match filters {
         Some(filters) => {
             let mut seen: BTreeSet<String> = BTreeSet::new();
             let mut out = Vec::new();
             for filter in filters {
-                let descriptor = container.find_note(filter)?;
-                if seen.insert(descriptor.id.clone()) {
+                let descriptor = container.resolve_note(filter)?;
+                if seen.insert(descriptor.path.clone()) {
                     out.push(descriptor.clone());
                 }
             }
@@ -912,7 +941,7 @@ fn commit_um(
 
     // recheck revisions inside the lock (§7.2): the plan was built from the
     // generation captured above
-    let mut reopened = UmContainer::open(path, limits)?;
+    let mut reopened = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_now = reopened.file_rev()?;
     if file_rev_now != file_rev_before {
         // CON-8: the shared write-path guard carries the code and details;
@@ -1060,7 +1089,7 @@ pub fn migrate_note_file(
     let attrs_key = rules.attrs_key.clone();
     let generator = IdGenerator::new(rules);
 
-    let note_file = NoteFile::open(path, limits, true)?;
+    let note_file = after_source_check(path, NoteFile::open(path, limits, true))?;
     let already_envelope = note_file.note.envelope;
     // the marker state of an envelope: features.block_ids == 1 (§4.6) —
     // an envelope without the marker is selected even with complete ids
@@ -1192,7 +1221,7 @@ fn commit_note_file(
     // one bounded read serves the whole phase: the revision recheck and the
     // envelope bytes come from the same generation (m-5 — no unconditional
     // re-read of the file, no envelope fields from another generation)
-    let (reopened, raw) = NoteFile::open_with_raw(path, limits, true)?;
+    let (reopened, raw) = after_source_check(path, NoteFile::open_with_raw(path, limits, true))?;
     if reopened.note_rev != expected_rev {
         return Err(
             revision_mismatch(expected_rev, &reopened.note_rev, "the .note file")
@@ -1812,6 +1841,23 @@ mod tests {
             3,
             "noteTitle + two paragraphs of the second doc"
         );
+    }
+
+    #[test]
+    fn migration_rejects_duplicate_payload_paths() {
+        let descriptors = [
+            crate::model::NoteDescriptor::parse(&json!({
+                "id":"01ARZ3NDEKTSV4RRFFQ69G5FAV", "path":"notes/shared.json", "order":0
+            }))
+            .unwrap(),
+            crate::model::NoteDescriptor::parse(&json!({
+                "id":"01ARZ3NDEKTSV4RRFFQ69G5FAW", "path":"notes/shared.json", "order":1
+            }))
+            .unwrap(),
+        ];
+        let error = ensure_unique_payload_paths(&descriptors).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ManifestInvalid);
+        assert!(error.message.contains("cannot migrate"));
     }
 
     /// D-1: the commit response is budgeted over its FINAL shape. The

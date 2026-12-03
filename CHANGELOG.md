@@ -5,7 +5,73 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- CLI output handles a closed stdout pipe without panicking (exit 141 on Unix,
+  the standard write-error exit on Windows); closed stderr pipes also fail
+  cleanly, and other stdout write failures remain errors. `--schema` is now
+  advertised only by commands that accept it.
+
+- `insum search -F` now indexes visible inline text marked as code (for
+  example, shell variables and assignments), while retaining the containing
+  block and note attribution for paragraphs, table cells, and code blocks.
+
+- `insum read --format annotated` no longer repeats the base list marker for a table cell whose content begins with a list; nested list markers remain visible. Cells beginning with paragraphs and ordinary tables keep their existing output.
+
+- `insum migrate-ids --note` now uses the shared note selector: an exact ULID
+  or exact title resolves consistently with read commands, ambiguous titles
+  report candidate IDs, and only selected verified pages receive the
+  `features.block_ids` marker. Duplicate note IDs no longer cause a distinct
+  title-selected page to be skipped; filters deduplicate by payload path.
+
+- `insum tree` now exposes top-level `truncated`, `complete`, `skipped` and
+  `next_cursor` fields when its output budget defers notes. Pages contain only
+  whole notes; the actual compact or pretty response bytes, including newline,
+  are budgeted, and a first note that cannot fit returns `LIMIT_EXCEEDED`.
+
+- Added `FILE_NOT_FOUND` (exit 3) for initially absent `.um` and `.note`
+  inputs. `READ_TORN` remains for containers that disappear after being
+  found, or whose contents are empty or truncated.
+
+- `insum validate` now reports the runtime schema path even when that
+  artifact cannot be loaded, warns on manifest entries with missing payloads
+  as `MANIFEST_DANGLING_REF`, and documents the per-file vault walk-up rule.
+- Structural validation using only the bundled fallback now reports
+  `SCHEMA_NOT_APPLIED`; `--strict` promotes that downgrade warning to error.
+- Validation level remains tied to the resolved artifact; unrelated archive
+  entries do not select a schema.
+- Audited the plugin's current generated schema against runtime artifacts and
+  the bundled snapshot; all schema fields and the fingerprint match. Their
+  plugin versions differ, but that metadata is intentionally outside the hash.
+
+- `insum apply` now rejects `append_child` packages that use `id` instead
+  of `parent_id`, and rejects block nodes carrying a bare string `text`
+  field. Both cases previously could report success while placing nodes
+  incorrectly or losing text in the markdown projection.
+- `CONTENT_NOT_ALLOWED` reports the rejected container and the zero-based
+  operation index when the package introduced the mismatch. Input errors
+  identify the operation, and bare `text` errors identify the input node.
+
+### Documentation
+
+- `insum apply --help` now documents the package envelope and JSON shapes for
+  every operation, including the three state operations.
+
 ### Added
+
+- `insum page add <file.um> --input <file|->` appends a plain page from
+  ProseMirror JSON and assigns its block IDs. The command checks for
+  duplicate titles, supports `--dry-run`, and uses the shared write lock
+  and file revision check.
+- `insum apply` now includes an existing block replaced in place in
+  `changed_ids` when its addressable root keeps the same ID; the response
+  reports its final pointer and replacement type. A later deletion remains
+  classified only as `deleted_ids`.
+- `insum query --where property:NAME=VALUE --where table:COLUMN=VALUE`
+  searches page properties and table rows using exact, case-sensitive values.
+  Predicates combine with AND; table predicates must match the same row.
+  Results include page identity, matched values and `note_rev`, with explicit
+  `truncated`, `complete` and `skipped` fields.
 
 - `insum apply` state operations — `set_property`, `set_table_cell` and
   `upsert_table_row` — plus a new `changed_ids` field in the commit
@@ -151,22 +217,20 @@ Format — Keep a Changelog; versioning — SemVer.
   `pointer`; manifest-faithful attribution (including the foreign
   descriptor-path data class) is pinned by test — audit outcome for the
   cli-feedback `search-note-attribution-flake` report.
-- `READ_TORN` error code (exit 4): an absent, empty, or cut-off `.um`
-  container (and an absent or empty `.note`) answers a single speaking
+- `READ_TORN` error code (exit 4): an `.um` container that disappears after
+  being found, is empty, or is cut off (and an empty `.note`) answers a single speaking
   diagnosis from every reading command (`ls`, `tree`, `block get`, `read`,
   `search`, `validate`) with a machine-readable `cause`
   (`absent`/`empty`/`truncated`) and a retry hint, instead of the
   misleading `NOTE_NOT_FOUND` (or a bare `NOT_A_ZIP`) the non-atomic
   rewrites of um-build produced. A `.note` with torn JSON content still
   answers `NOTE_JSON_INVALID` — a JSON document has no signature to detect
-  truncation. `history` is intentionally exempt: it reads git, not the
-  live container bytes, and keeps its reviewed absent-path contract.
-  `search`/`validate` split the new code by how the file was reached: a
-  container named explicitly on the command line and found absent fails
-  the whole command with `READ_TORN` (exit 4 — a named input is never
-  silently dropped), while torn files discovered by walking a directory
-  fold into the existing per-file `skipped`/`files[]` entries and lower
-  `complete`; error entries in those reports now carry `details` too.
+  truncation. `history` continues reading git history for deleted files;
+  an absent path with no matching history returns `FILE_NOT_FOUND`.
+  `search`/`validate` return `FILE_NOT_FOUND` for initially missing named
+  inputs, while files that disappear after discovery remain `READ_TORN`;
+  best-effort commands fold per-file failures into `skipped`/`files[]` and
+  lower `complete`.
 - Differential TS×Rust corpus (§4.8): a TypeScript harness builds a real
   prosemirror-model Schema from the artifact and records its verdicts for
   122 documents (valid compositions, targeted mutations, unknown types,

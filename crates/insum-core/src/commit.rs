@@ -19,20 +19,8 @@ use crate::error::{ErrorCode, UmError};
 /// replaced by a regular file. Runs before any other work, so dry-run and
 /// commit refuse alike (plan == commit).
 pub(crate) fn ensure_writable_source(path: &Path) -> Result<(), UmError> {
-    let meta = std::fs::symlink_metadata(path).map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            crate::container::torn_error(
-                "absent",
-                path,
-                "the file is absent (possibly being rewritten)".to_owned(),
-            )
-        } else {
-            UmError::new(
-                ErrorCode::IoError,
-                format!("cannot stat {}: {err}", path.display()),
-            )
-        }
-    })?;
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|err| crate::container::argument_stat_error(path, &err))?;
     if meta.file_type().is_symlink() {
         return Err(UmError::new(
             ErrorCode::IoError,
@@ -58,6 +46,22 @@ pub(crate) fn ensure_writable_source(path: &Path) -> Result<(), UmError> {
     Ok(())
 }
 
+/// Convert a later FILE_NOT_FOUND into the disappearance race after the
+/// source passed `ensure_writable_source`.
+pub(crate) fn after_source_check<T>(path: &Path, result: Result<T, UmError>) -> Result<T, UmError> {
+    result.map_err(|err| {
+        if err.code == ErrorCode::FileNotFound {
+            crate::container::torn_error(
+                "absent",
+                path,
+                "container file disappeared after it was found".to_owned(),
+            )
+        } else {
+            err
+        }
+    })
+}
+
 /// §9.3 MUST: immediately before the rename — re-verify that the source is
 /// still a regular file (never a symlink) and that its revision is
 /// unchanged, and take the permissions the replacement must keep (§9.3:
@@ -67,7 +71,16 @@ pub(crate) fn pre_replace_verification(
     expected_rev: &str,
     what: &str,
 ) -> Result<u32, UmError> {
-    let meta = std::fs::symlink_metadata(path).map_err(|err| {
+    pre_replace_verification_with(path, expected_rev, what, crate::container::hash_file)
+}
+
+fn pre_replace_verification_with(
+    path: &Path,
+    expected_rev: &str,
+    what: &str,
+    hash: impl FnOnce(&mut std::fs::File, &Path) -> Result<String, UmError>,
+) -> Result<u32, UmError> {
+    let open_error = |err: std::io::Error| {
         // the same disappearing-source window must classify the same way no
         // matter which check of this phase hits it first (D-7): an absent
         // source is the torn-write class — exactly what ensure_writable_source
@@ -81,20 +94,46 @@ pub(crate) fn pre_replace_verification(
         } else {
             UmError::new(ErrorCode::IoError, format!("cannot stat {path:?}: {err}"))
         }
-    })?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(UmError::new(
-            ErrorCode::IoError,
-            format!(
-                "{} stopped being a regular file before the replace; the write refuses",
-                path.display()
-            ),
-        )
-        .with_hint(
-            "Remove the symlink or fix the directory layout, then re-run the write command.",
-        ));
+    };
+    let checked_metadata = || {
+        let meta = std::fs::symlink_metadata(path).map_err(open_error)?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(UmError::new(
+                ErrorCode::IoError,
+                format!(
+                    "{} stopped being a regular file before the replace; the write refuses",
+                    path.display()
+                ),
+            )
+            .with_hint(
+                "Remove the symlink or fix the directory layout, then re-run the write command.",
+            ));
+        }
+        Ok(meta)
+    };
+    checked_metadata()?;
+    let mut source = same_file::Handle::from_path(path).map_err(open_error)?;
+    let original = source.as_file().metadata().map_err(open_error)?;
+    let rev = hash(source.as_file_mut(), path)?;
+    let current = same_file::Handle::from_path(path).map_err(open_error)?;
+    let meta = checked_metadata()?;
+    #[cfg(unix)]
+    let metadata_changed = {
+        use std::os::unix::fs::MetadataExt;
+        original.dev() != meta.dev()
+            || original.ino() != meta.ino()
+            || original.ctime() != meta.ctime()
+            || original.ctime_nsec() != meta.ctime_nsec()
+    };
+    #[cfg(not(unix))]
+    let metadata_changed = false;
+    if source != current
+        || metadata_changed
+        || original.len() != meta.len()
+        || original.modified()? != meta.modified()?
+    {
+        return Err(revision_mismatch(expected_rev, "<unstable>", what));
     }
-    let rev = crate::container::file_sha256(path)?;
     if rev != expected_rev {
         return Err(revision_mismatch(expected_rev, &rev, what));
     }
@@ -326,8 +365,26 @@ pub(crate) fn rewrite_um_entries(
     replacements: &HashMap<String, Vec<u8>>,
     into: std::fs::File,
 ) -> Result<String, UmError> {
+    rewrite_um_entries_with_addition(container, replacements, None, into)
+}
+
+/// Like `rewrite_um_entries`, with one explicitly new ZIP entry.
+pub(crate) fn rewrite_um_entries_with_addition(
+    container: &mut UmContainer,
+    replacements: &HashMap<String, Vec<u8>>,
+    addition: Option<(&str, &[u8])>,
+    into: std::fs::File,
+) -> Result<String, UmError> {
     // rebuild: walk the source archive in order through the held handle
     let archive = container.zip_archive();
+    if let Some((name, _)) = addition
+        && archive.index_for_name(name).is_some()
+    {
+        return Err(UmError::new(
+            ErrorCode::ArchiveDuplicateEntry,
+            format!("archive entry {name:?} already exists"),
+        ));
+    }
     let mut writer = zip::ZipWriter::new(HashingWriter::new(into));
     for index in 0..archive.len() {
         let (name, last_modified) = {
@@ -371,6 +428,13 @@ pub(crate) fn rewrite_um_entries(
                 .map_err(|err| UmError::internal(format!("cannot copy entry {name:?}: {err}")))?;
         }
     }
+    if let Some((name, bytes)) = addition {
+        let prepared = PreparedZipFile::from_data(name, SimpleFileOptions::default(), bytes)
+            .map_err(|err| UmError::internal(format!("cannot compress entry {name:?}: {err}")))?;
+        writer
+            .add_prepared_file(prepared)
+            .map_err(|err| UmError::internal(format!("cannot write entry {name:?}: {err}")))?;
+    }
     let hashed = writer
         .finish()
         .map_err(|err| UmError::internal(format!("cannot finish the new container: {err}")))?;
@@ -397,6 +461,49 @@ pub(crate) fn payload_bytes(doc: &Value) -> Result<Vec<u8>, UmError> {
 mod tests {
     use super::*;
     use crate::container::{UmContainer, file_sha256};
+
+    #[test]
+    fn initially_missing_write_target_is_file_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.um");
+        let err = ensure_writable_source(&path).unwrap_err();
+        assert_eq!(err.code, ErrorCode::FileNotFound);
+        assert!(err.hint.is_some());
+    }
+
+    #[test]
+    fn missing_after_source_check_is_read_torn() {
+        let err = after_source_check::<()>(
+            Path::new("gone.um"),
+            Err(UmError::new(ErrorCode::FileNotFound, "file not found")),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::ReadTorn);
+        assert_eq!(err.details.unwrap()["cause"], "absent");
+    }
+
+    #[test]
+    fn pre_replace_check_detects_a_path_replaced_during_hashing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.um");
+        let replacement = dir.path().join("next.um");
+        std::fs::write(&path, b"original").unwrap();
+        std::fs::write(&replacement, b"replacement").unwrap();
+        let expected = file_sha256(&path).unwrap();
+        let error = pre_replace_verification_with(&path, &expected, "the file", |file, path| {
+            std::fs::rename(&replacement, path).unwrap();
+            let held_rev = crate::container::hash_file(file, path)?;
+            assert_eq!(held_rev, expected);
+            Ok(held_rev)
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::NoteRevisionMismatch);
+        assert_eq!(
+            error.details.unwrap(),
+            serde_json::json!({ "expected": expected, "actual": "<unstable>" })
+        );
+        assert_ne!(file_sha256(&path).unwrap(), expected);
+    }
     use crate::limits::Limits;
 
     /// PRF-3 invariant: the tee digest collected while streaming the staged
@@ -443,6 +550,10 @@ mod tests {
                 "content": [{"type": "text", "text": "rewritten"}]
             }));
         replacements.insert(descriptor.path.clone(), payload_bytes(&doc).unwrap());
+        replacements.insert(
+            "notes/absent.json".to_owned(),
+            b"unmatched replacement".to_vec(),
+        );
 
         let (staged, file) = StagedFile::create(&path).unwrap();
         let rev = rewrite_um_entries(&mut container, &replacements, file).unwrap();
@@ -451,6 +562,12 @@ mod tests {
         assert_eq!(rev, file_sha256(staged.path()).unwrap());
         // ...and the staged container must be a readable, valid rebuild
         let mut staged_container = UmContainer::open(staged.path(), &limits).unwrap();
+        assert!(
+            staged_container
+                .zip_archive()
+                .index_for_name("notes/absent.json")
+                .is_none()
+        );
         let staged_descriptor = staged_container
             .find_note_by_path(&descriptor.path)
             .unwrap()

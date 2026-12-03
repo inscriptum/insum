@@ -137,6 +137,40 @@ pub fn collect_files(
     Ok((files, walk_errors))
 }
 
+/// A file returned by `collect_files` has already passed stat. If it vanishes
+/// before the consumer opens it, preserve the post-discovery READ_TORN class.
+pub fn after_discovery_error(path: &Path, err: UmError) -> UmError {
+    if err.code == ErrorCode::FileNotFound {
+        insum_core::container::torn_error(
+            "absent",
+            path,
+            "container file disappeared after it was found".to_owned(),
+        )
+    } else {
+        err
+    }
+}
+
+#[cfg(test)]
+mod discovered_path_tests {
+    use super::*;
+
+    #[test]
+    fn missing_during_multi_path_open_becomes_torn_but_other_codes_survive() {
+        let path = Path::new("gone.note");
+        let missing = after_discovery_error(
+            path,
+            UmError::new(ErrorCode::FileNotFound, "file not found"),
+        );
+        assert_eq!(missing.code, ErrorCode::ReadTorn);
+        assert_eq!(missing.details.unwrap()["cause"], "absent");
+
+        let invalid =
+            after_discovery_error(path, UmError::new(ErrorCode::NoteJsonInvalid, "bad JSON"));
+        assert_eq!(invalid.code, ErrorCode::NoteJsonInvalid);
+    }
+}
+
 /// One note ready for output: identity, revision, document, features.
 pub struct NoteView {
     pub note_id: Option<String>,
@@ -185,39 +219,7 @@ fn resolve_note<'a>(
     container: &'a UmContainer,
     value: &str,
 ) -> Result<&'a NoteDescriptor, UmError> {
-    if let Ok(descriptor) = container.find_note(value) {
-        return Ok(descriptor);
-    }
-    let matches: Vec<&NoteDescriptor> = container
-        .notes_in_order()
-        .into_iter()
-        .filter(|note| note.title.as_deref() == Some(value))
-        .collect();
-    match matches.as_slice() {
-        [descriptor] => Ok(descriptor),
-        [] => Err(UmError::new(
-            ErrorCode::NoteNotFound,
-            format!("note {value:?} is not in the manifest"),
-        )
-        .with_hint(
-            "`--note` takes a note id (ULID) or an exact note title; list notes with `insum ls <file>`",
-        )),
-        many => {
-            // W-09: ambiguity is signalled STRUCTURALLY (details field), not
- // via the message text — says messages may change.
-            let ids: Vec<&str> = many.iter().map(|note| note.id.as_str()).collect();
-            Err(UmError::new(
-                ErrorCode::NoteNotFound,
-                format!(
-                    "note title {value:?} is ambiguous: {} notes match (ids: {})",
-                    ids.len(),
-                    ids.join(", ")
-                ),
-            )
-            .with_hint("Pass the note id (ULID) instead of the title.")
-            .with_details(json!({ "ambiguous": true, "ids": ids })))
-        }
-    }
+    container.resolve_note(value)
 }
 
 /// Open a `.um`/`.note` path and read the requested notes in manifest order.

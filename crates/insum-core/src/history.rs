@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 use crate::error::{ErrorCode, UmError};
 use crate::limits::Limits;
-use crate::model::Manifest;
+use crate::model::{Manifest, inline_text_join};
 
 /// Upper bound of `--limit` (the safety ceiling; the default is smaller).
 pub const MAX_REVISIONS: usize = 200;
@@ -532,37 +532,9 @@ fn revision_notes(
 
 /// The text of the first noteTitle child (the .note title source).
 fn note_title_text(title_node: &Value) -> Option<String> {
-    fn direct_text(node: &Value, out: &mut String) {
-        match node {
-            Value::String(text) => out.push_str(text),
-            Value::Array(items) => items.iter().for_each(|item| direct_text(item, out)),
-            Value::Object(map) => {
-                if map.get("type").and_then(Value::as_str) == Some("text") {
-                    if let Some(text) = map.get("text").and_then(Value::as_str) {
-                        out.push_str(text);
-                    }
-                    return;
-                }
-                for value in map.values() {
-                    match value {
-                        Value::Array(_) | Value::Object(_) => direct_text(value, out),
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = String::new();
-    if let Some(content) = title_node.get("content") {
-        direct_text(content, &mut out);
-    }
-    let trimmed = out.trim().to_owned();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
-    }
+    let content = title_node.get("content")?.as_array()?;
+    let title = inline_text_join(content)?;
+    if title.is_empty() { None } else { Some(title) }
 }
 
 fn block_id(node: &Value) -> Option<String> {
@@ -761,6 +733,16 @@ fn diff_note_sets(old: &RevisionNotes, new: &RevisionNotes) -> Vec<NoteDiff> {
 /// Collect the history of `file`: revisions newest-first, each with its
 /// per-note diff against the parent. A file outside a git repository or
 /// without history yields an empty list with an explicit warning.
+fn missing_history_path(path: &Path, context: &str) -> UmError {
+    UmError::new(
+        ErrorCode::FileNotFound,
+        format!("path not found: {}{context}", path.display()),
+    )
+    .with_hint(
+        "Check the file path. If the file was deleted, provide its committed path or restore it before requesting history.",
+    )
+}
+
 pub fn collect(
     file: &Path,
     note_filter: Option<&str>,
@@ -769,7 +751,7 @@ pub fn collect(
 ) -> Result<History, UmError> {
     // A file missing from the working copy may still have history (a
     // deleted or renamed-away file): the git check happens after repo
-    // location — PATH_NOT_FOUND is answered only when git has nothing
+    // location — FILE_NOT_FOUND is answered only when git has nothing
     // either (F-01 adjacent gap).
     let file_absent = !file.exists();
     let limit = limit.min(MAX_REVISIONS);
@@ -793,10 +775,7 @@ pub fn collect(
 
     let Some(repo) = locate_repo(file)? else {
         if file_absent {
-            return Err(UmError::new(
-                ErrorCode::PathNotFound,
-                format!("path not found: {}", file.display()),
-            ));
+            return Err(missing_history_path(file, ""));
         }
         return Ok(History {
             repo_root: String::new(),
@@ -820,11 +799,8 @@ pub fn collect(
     let head_probe = git(&repo.root, &["rev-parse", "--verify", "HEAD"]);
     if file_absent && head_probe.is_err() {
         // G-03: an absent path in a repository with no commits never
-        // existed — PATH_NOT_FOUND, not a soft empty history
-        return Err(UmError::new(
-            ErrorCode::PathNotFound,
-            format!("path not found: {}", file.display()),
-        ));
+        // existed — FILE_NOT_FOUND, not a soft empty history
+        return Err(missing_history_path(file, ""));
     }
     if head_probe.is_err() {
         warnings.push(warning(
@@ -845,13 +821,7 @@ pub fn collect(
     let (listed, skipped) = list_revisions(&repo, limit + 1)?;
     if file_absent && listed.is_empty() {
         // G-03: no commit ever touched this path — it never existed
-        return Err(UmError::new(
-            ErrorCode::PathNotFound,
-            format!(
-                "path not found: {} (no commit touches this path)",
-                file.display()
-            ),
-        ));
+        return Err(missing_history_path(file, " (no commit touches this path)"));
     }
     if skipped > 0 {
         warnings.push(warning(
@@ -1313,10 +1283,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_is_path_not_found() {
+    fn missing_file_is_file_not_found() {
         let dir = tempfile::tempdir().unwrap();
         let err = collect(&dir.path().join("nope.um"), None, 20, &Limits::defaults()).unwrap_err();
-        assert_eq!(err.code, ErrorCode::PathNotFound);
+        assert_eq!(err.code, ErrorCode::FileNotFound);
+        assert!(err.hint.as_deref().unwrap().contains("Check the file path"));
     }
 
     #[test]
@@ -1675,10 +1646,9 @@ mod tests {
     }
 
     #[test]
-    fn absent_path_never_committed_is_path_not_found() {
-        // H-02/G-03: an absent working-copy path that NO commit ever
-        // touched is PATH_NOT_FOUND — "deleted" and "never existed" are
-        // distinguishable again
+    fn absent_path_never_committed_is_file_not_found() {
+        // An absent working-copy path that no commit touched is missing;
+        // deleted paths with git history retain their history response.
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "--quiet"]);
         git_in(dir.path(), &["config", "user.email", "test@insum"]);
@@ -1694,12 +1664,13 @@ mod tests {
             &Limits::defaults(),
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::PathNotFound);
+        assert_eq!(err.code, ErrorCode::FileNotFound);
+        assert!(err.hint.as_deref().unwrap().contains("Check the file path"));
         assert!(err.message.contains("no commit touches this path"));
     }
 
     #[test]
-    fn absent_path_in_a_repo_without_commits_is_path_not_found() {
+    fn absent_path_in_a_repo_without_commits_is_file_not_found() {
         // H-02/G-03 second branch: unborn HEAD + absent path
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "--quiet"]);
@@ -1710,7 +1681,7 @@ mod tests {
             &Limits::defaults(),
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::PathNotFound);
+        assert_eq!(err.code, ErrorCode::FileNotFound);
     }
 
     #[test]
@@ -1925,6 +1896,42 @@ mod tests {
                 .iter()
                 .any(|n| n.note_title.as_deref() == Some("Old Title")),
             "the oldest listed revision reports title context"
+        );
+    }
+
+    #[test]
+    fn note_title_filter_matches_wikilinks_and_hard_breaks_like_read() {
+        let dir = tempfile::tempdir().unwrap();
+        git_in(dir.path(), &["init", "--quiet"]);
+        git_in(dir.path(), &["config", "user.email", "test@insum"]);
+        git_in(dir.path(), &["config", "user.name", "insum test"]);
+        let file = dir.path().join("page.note");
+        let doc = json!({"type": "noteDoc", "content": [
+            {"type": "noteTitle", "content": [
+                {"type": "wikiLink", "attrs": {"path": "target.note", "text": "Wiki"}},
+                {"type": "hardBreak"},
+                {"type": "text", "text": "Title "}
+            ]},
+            {"type": "paragraph", "content": [{"type": "text", "text": "body"}]}
+        ]});
+        std::fs::write(&file, serde_json::to_vec(&doc).unwrap()).unwrap();
+        git_in(dir.path(), &["add", "."]);
+        git_in(dir.path(), &["commit", "--quiet", "-m", "create page"]);
+
+        let expected = "Wiki\nTitle ";
+        assert_eq!(
+            crate::model::note_title(None, &doc).as_deref(),
+            Some(expected)
+        );
+        let history = collect(&file, Some(expected), MAX_REVISIONS, &Limits::defaults()).unwrap();
+        assert!(
+            history.revisions.iter().any(|revision| {
+                revision
+                    .notes
+                    .iter()
+                    .any(|note| note.note_title.as_deref() == Some(expected))
+            }),
+            "title-filtered history reports the same extracted title: {history:?}"
         );
     }
 
