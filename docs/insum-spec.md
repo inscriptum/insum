@@ -37,13 +37,12 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum block get <file> [--note <id>] (--pointer <p>\|--id <id>)` | Full subtree of one block (wire form without `attrs.id`; `--raw` keeps it). `--id` resolves whenever the ID is present in the note; without the `features.block_ids` marker the response carries a `BLOCK_IDS_NOT_GUARANTEED` warning, an absent ID is `BLOCK_NOT_FOUND` |
 | `insum search [-F] [-i] [--limit n] [--context 0..5] <query> [<paths>...]` | Full-text search over inline text; best-effort across files |
 | `insum query --where property:NAME=VALUE [--where table:COLUMN=VALUE] [<paths>...]` | Exact, case-sensitive page-state query; predicates combine with AND |
-
 | `insum table get <file> [--note <id>] (--index <n>\|--id <id>\|--after-heading <text>) [--where COL=VALUE] [--format json\|markdown] [--max-bytes n]` | Structured read of one table: headers/rows with cell ids and pointers, values by column name; `markdown` is a GFM projection with escaped pipes. Ragged rows, duplicate header names, colspan/rowspan and nested tables surface as warnings — the response contract is documented in `insum table get --help` |
 | `insum read <file> [--note <id>] [--format json\|annotated\|compact] [--with-anchors]` | Whole-note reading; `annotated` emits `<!-- um:pointer -->` anchors; `compact` is the same projection without a single service comment (`--with-anchors` grows them back — the output is byte-identical to `annotated`) |
 | `insum schema [--type <node>] [--schema <file>]` | Show the applicable schema artifact (source, path, hash, validation capability); `--type` shows one node descriptor with its example |
 | `insum validate [--strict] [--hidden] [--schema <file>] <paths>...` | Validation with an explicit level: `structural` or `schema` |
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
-| `insum migrate-ids <file> [--note <id|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
+| `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 

@@ -17,7 +17,7 @@ use crate::error::{ErrorCode, UmError};
 use crate::limits::Limits;
 use crate::lock::{LockConfig, acquire_write_lock, check_sidecar_name_fits, require_clean_editor};
 use crate::migrate::{IdGenerator, IdRules, MigrateChange, apply_ids, plan_note};
-use crate::model::{NoteDescriptor, plain_page_title, title_page_title};
+use crate::model::{NoteDescriptor, plain_page_title_checked, title_page_title_checked};
 use crate::pmschema::PmSchema;
 use crate::schema::{SchemaArtifact, addressable_types};
 use crate::validate::{Diag, validate_note_doc_with_schema};
@@ -145,7 +145,12 @@ fn prepare_page(
         ));
     }
 
-    let title = plain_page_title(&doc);
+    let title = plain_page_title_checked(&doc).map_err(|_| {
+        UmError::new(
+            ErrorCode::NoteDocInvalid,
+            "the page title contains inline content whose text cannot be determined",
+        )
+    })?;
     ensure_title_available(container, title.as_deref(), limits)?;
     let (id, path) = unique_page_location(container);
     let order = container
@@ -294,11 +299,19 @@ fn ensure_title_available(
                 let derived = if descriptor.schema.as_deref() == Some("title")
                     || (descriptor.schema.is_none() && descriptor.order == 0)
                 {
-                    title_page_title(&existing.doc)
+                    title_page_title_checked(&existing.doc)
                 } else {
-                    plain_page_title(&existing.doc)
+                    plain_page_title_checked(&existing.doc)
                 };
-                derived.as_deref() == Some(title)
+                match derived {
+                    Ok(derived) => derived.as_deref() == Some(title),
+                    Err(()) => {
+                        return Err(UmError::new(
+                            ErrorCode::NoteDocInvalid,
+                            "an existing page has a title whose text cannot be determined, so duplicate checking is unsafe",
+                        ));
+                    }
+                }
             } else {
                 false
             };
@@ -558,6 +571,12 @@ mod tests {
             file_sha256(&self.path).unwrap()
         }
 
+        fn replace_with_note(&self, note: FixtureNote) {
+            let next = self.dir.path().join("next.um");
+            write_um(&next, &[note]).unwrap();
+            fs::rename(next, &self.path).unwrap();
+        }
+
         fn commit_with_interference(
             &self,
             limits: &Limits,
@@ -572,6 +591,67 @@ mod tests {
         fn assert_no_staged_files(&self) {
             assert_eq!(fs::read_dir(self.dir.path()).unwrap().count(), 2);
         }
+    }
+
+    #[test]
+    fn incomplete_input_title_is_rejected_but_empty_paragraph_is_titleless() {
+        let fixture = Fixture::new();
+        let limits = Limits::defaults();
+        let incomplete = json!({"type":"noteDoc","content":[
+            {"type":"paragraph","content":[
+                {"type":"text","text":"Partial"},
+                {"type":"wikiLink","attrs":{"path":"target"}}
+            ]},
+            {"type":"paragraph","content":[{"type":"text","text":"body"}]}
+        ]});
+        let err = add_um(
+            &fixture.path,
+            incomplete.to_string().as_bytes(),
+            Some(&fixture.schema),
+            true,
+            &limits,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::NoteDocInvalid);
+
+        let empty = json!({"type":"noteDoc","content":[
+            {"type":"paragraph"},
+            {"type":"paragraph","content":[{"type":"text","text":"body"}]}
+        ]});
+        let mut container = UmContainer::open(&fixture.path, &limits).unwrap();
+        let page = prepare_page(
+            &fixture.path,
+            &mut container,
+            &empty,
+            Some(&fixture.schema),
+            &limits,
+        )
+        .unwrap();
+        assert_eq!(page.descriptor.title, None);
+    }
+
+    #[test]
+    fn incomplete_existing_derived_title_blocks_page_add() {
+        let fixture = Fixture::new();
+        let mut existing = FixtureNote::plain_page(&ulid_seq(2), "", &[]);
+        existing.doc = json!({"type":"noteDoc","content":[
+            {"type":"paragraph","content":[
+                {"type":"text","text":"Partial"},
+                {"type":"wikiLink","attrs":{"path":"target"}}
+            ]},
+            {"type":"paragraph","content":[{"type":"text","text":"body"}]}
+        ]});
+        fixture.replace_with_note(existing);
+        let limits = Limits::defaults();
+        let err = add_um(
+            &fixture.path,
+            fixture.doc.to_string().as_bytes(),
+            Some(&fixture.schema),
+            true,
+            &limits,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::NoteDocInvalid);
     }
 
     #[test]

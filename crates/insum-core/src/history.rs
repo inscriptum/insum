@@ -533,7 +533,7 @@ fn revision_notes(
 /// The text of the first noteTitle child (the .note title source).
 fn note_title_text(title_node: &Value) -> Option<String> {
     let content = title_node.get("content")?.as_array()?;
-    let title = inline_text_join(content);
+    let title = inline_text_join(content)?;
     if title.is_empty() { None } else { Some(title) }
 }
 
