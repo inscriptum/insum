@@ -44,13 +44,6 @@ Format — Keep a Changelog; versioning — SemVer.
   the bundled snapshot; all schema fields and the fingerprint match. Their
   plugin versions differ, but that metadata is intentionally outside the hash.
 
-### Documentation
-
-- `insum apply --help` now documents the package envelope and JSON shapes for
-  every operation, including the three state operations.
-
-### Fixed
-
 - `insum apply` now rejects `append_child` packages that use `id` instead
   of `parent_id`, and rejects block nodes carrying a bare string `text`
   field. Both cases previously could report success while placing nodes
@@ -58,6 +51,11 @@ Format — Keep a Changelog; versioning — SemVer.
 - `CONTENT_NOT_ALLOWED` reports the rejected container and the zero-based
   operation index when the package introduced the mismatch. Input errors
   identify the operation, and bare `text` errors identify the input node.
+
+### Documentation
+
+- `insum apply --help` now documents the package envelope and JSON shapes for
+  every operation, including the three state operations.
 
 ### Added
 

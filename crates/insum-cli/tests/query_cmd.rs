@@ -28,6 +28,76 @@ fn run_error(args: &[&str]) -> Value {
 }
 
 #[test]
+fn query_rejects_zero_effective_match_capacity() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("page.um");
+    let note = fixtures::FixtureNote::title_page_v3(
+        &fixtures::ulid_seq(1),
+        "one",
+        &[fixtures::note_property("Status", &["open"])],
+        &[],
+    );
+    fixtures::write_um(&path, &[note]).unwrap();
+    let output = Command::cargo_bin("insum")
+        .unwrap()
+        .env("UM_MAX_SEARCH_MATCHES", "0")
+        .args([
+            "query",
+            "--where",
+            "property:Status=open",
+            path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["error"]["code"], "LIMIT_EXCEEDED");
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no effective match capacity")
+    );
+}
+
+#[test]
+fn query_omits_warnings_before_dropping_a_fitting_match() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("page.um");
+    let mut property = fixtures::note_property("Status", &["open"]);
+    property["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"futureChild"}));
+    let note =
+        fixtures::FixtureNote::title_page_v3(&fixtures::ulid_seq(1), "one", &[property], &[]);
+    fixtures::write_um(&path, &[note]).unwrap();
+    let path = path.to_string_lossy().into_owned();
+    let baseline = run(&["query", "--where", "property:Status=open", &path]);
+    assert_eq!(baseline["matches"].as_array().unwrap().len(), 1);
+    let warning_count = baseline["warnings"].as_array().unwrap().len();
+    assert!(warning_count > 0);
+
+    let mut expected = baseline;
+    expected["warnings"] = json!([]);
+    expected["warnings_omitted"] = json!(warning_count);
+    expected["complete"] = json!(false);
+    let budget = serde_json::to_vec(&expected).unwrap().len() + 1;
+    let budget = budget.to_string();
+    let bounded = run(&[
+        "query",
+        "--where",
+        "property:Status=open",
+        "--max-bytes",
+        &budget,
+        &path,
+    ]);
+    assert_eq!(bounded["matches"].as_array().unwrap().len(), 1);
+    assert_eq!(bounded["warnings"], json!([]));
+    assert_eq!(bounded["warnings_omitted"], json!(warning_count));
+}
+
+#[test]
 fn property_query_and_cursor_are_deterministic_and_revision_bound() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("pages.um");

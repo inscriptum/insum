@@ -116,7 +116,7 @@ fn schema_flag_is_shown_only_for_commands_that_accept_it() {
 fn closed_stdout_pipe_exits_with_sigpipe_status_without_panic_output() {
     let dir = tempfile::tempdir().unwrap();
     for index in 0..2500 {
-        std::fs::write(dir.path().join(format!("entry-{index:04}.txt")), b"").unwrap();
+        std::fs::write(dir.path().join(format!("entry-{index:04}.note")), b"").unwrap();
     }
 
     let child = spawn_with_closed_pipe(&["ls", dir.path().to_str().unwrap()], true);

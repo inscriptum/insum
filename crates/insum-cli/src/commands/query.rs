@@ -49,6 +49,12 @@ pub fn run(options: &QueryOptions<'_>, limits: &Limits) -> Result<Value, UmError
     let (files, walk) = collect_files(&paths, options.hidden)?;
     let budget = limits.output_bytes(options.max_bytes);
     let cap = options.limit.min(limits.max_search_matches);
+    if cap == 0 {
+        return Err(UmError::new(
+            ErrorCode::LimitExceeded,
+            "query has no effective match capacity because UM_MAX_SEARCH_MATCHES is zero",
+        ));
+    }
     let query_key = options.predicates.join("\0");
     let path_key = paths
         .iter()
@@ -273,6 +279,18 @@ pub fn run(options: &QueryOptions<'_>, limits: &Limits) -> Result<Value, UmError
             response["complete"] = Value::Bool(false);
             continue;
         }
+        if response["warnings"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            response["warnings"]
+                .as_array_mut()
+                .expect("checked array")
+                .pop();
+            warnings_omitted += 1;
+            response["complete"] = Value::Bool(false);
+            continue;
+        }
         if response["matches"]
             .as_array()
             .is_some_and(|items| !items.is_empty())
@@ -290,18 +308,6 @@ pub fn run(options: &QueryOptions<'_>, limits: &Limits) -> Result<Value, UmError
             response["next_cursor"] = Value::String(cursor_at(
                 offset + response["matches"].as_array().unwrap().len(),
             ));
-            continue;
-        }
-        if response["warnings"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty())
-        {
-            response["warnings"]
-                .as_array_mut()
-                .expect("checked array")
-                .pop();
-            warnings_omitted += 1;
-            response["complete"] = Value::Bool(false);
             continue;
         }
         return Err(UmError::new(ErrorCode::LimitExceeded, format!("query response envelope exceeds output budget ({budget} bytes)"))

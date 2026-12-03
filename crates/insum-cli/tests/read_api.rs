@@ -941,10 +941,10 @@ fn cursor_past_the_end_is_stale() {
         .unwrap()
         .to_owned();
 
-    // decode, push bi far beyond the document, re-encode
+    // Decode, push the note index beyond the document, and re-encode.
     let decoded = base64url_decode(&cursor);
     let mut value: Value = serde_json::from_slice(&decoded).unwrap();
-    value["bi"] = serde_json::json!(9999);
+    value["ni"] = serde_json::json!(9999);
     let tampered = base64url_encode(value.to_string().as_bytes());
 
     let output = insum()
@@ -1394,6 +1394,117 @@ fn tree_budget_covers_compact_and_pretty_responses() {
                 .iter()
                 .all(|n| n["complete"] == true)
         );
+    }
+}
+
+#[test]
+fn tree_compact_and_pretty_budget_boundaries_cover_next_and_final_pages() {
+    let dir = TempDir::new().expect("tempdir");
+    let file = dir.path().join("multi.um");
+    write_multi_note(&file);
+    let file_arg = file.to_string_lossy().into_owned();
+
+    for pretty in [false, true] {
+        let mut first_cmd = insum();
+        if pretty {
+            first_cmd.arg("--pretty");
+        }
+        let first = first_cmd
+            .args(["tree", &file_arg, "--max-bytes", "3500"])
+            .output()
+            .unwrap();
+        assert!(first.status.success());
+        let first_page: Value = serde_json::from_slice(&first.stdout).unwrap();
+        assert_eq!(first_page["truncated"], true);
+
+        // The exact boundary must preserve this same next-page response.
+        let exact_next_budget = first.stdout.len().to_string();
+        let mut exact_next = insum();
+        if pretty {
+            exact_next.arg("--pretty");
+        }
+        let exact_next = exact_next
+            .args(["tree", &file_arg, "--max-bytes", &exact_next_budget])
+            .output()
+            .unwrap();
+        assert!(exact_next.status.success());
+        assert_eq!(exact_next.stdout, first.stdout);
+
+        // Bind a valid cursor directly to the final note to exercise a
+        // one-note final page with no next cursor.
+        let mut full_cmd = insum();
+        if pretty {
+            full_cmd.arg("--pretty");
+        }
+        let full = full_cmd
+            .args(["tree", &file_arg, "--max-bytes", "100000"])
+            .output()
+            .unwrap();
+        assert!(full.status.success());
+        let full_value: Value = serde_json::from_slice(&full.stdout).unwrap();
+        let last_note = full_value["notes"].as_array().unwrap().last().unwrap();
+        let mut cursor_json = decode_cursor_json(first_page["next_cursor"].as_str().unwrap());
+        cursor_json["ni"] = Value::from(3);
+        cursor_json["n"] = last_note["note_id"].clone();
+        cursor_json["r"] = last_note["note_rev"].clone();
+        let cursor = base64url_encode(cursor_json.to_string().as_bytes());
+
+        let mut final_cmd = insum();
+        if pretty {
+            final_cmd.arg("--pretty");
+        }
+        let final_page = final_cmd
+            .args([
+                "tree",
+                &file_arg,
+                "--max-bytes",
+                "100000",
+                "--cursor",
+                &cursor,
+            ])
+            .output()
+            .unwrap();
+        assert!(final_page.status.success());
+        let final_value: Value = serde_json::from_slice(&final_page.stdout).unwrap();
+        assert_eq!(final_value["truncated"], false);
+        let exact_final_budget = final_page.stdout.len().to_string();
+
+        let mut exact_final_cmd = insum();
+        if pretty {
+            exact_final_cmd.arg("--pretty");
+        }
+        let exact_final = exact_final_cmd
+            .args([
+                "tree",
+                &file_arg,
+                "--max-bytes",
+                &exact_final_budget,
+                "--cursor",
+                &cursor,
+            ])
+            .output()
+            .unwrap();
+        assert!(exact_final.status.success());
+        assert_eq!(exact_final.stdout, final_page.stdout);
+
+        let below_budget = (final_page.stdout.len() - 1).to_string();
+        let mut too_small_cmd = insum();
+        if pretty {
+            too_small_cmd.arg("--pretty");
+        }
+        let too_small = too_small_cmd
+            .args([
+                "tree",
+                &file_arg,
+                "--max-bytes",
+                &below_budget,
+                "--cursor",
+                &cursor,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(too_small.status.code(), Some(5));
+        assert_eq!(stderr_json(&too_small)["error"]["code"], "LIMIT_EXCEEDED");
     }
 }
 

@@ -779,7 +779,7 @@ pub fn collect(
 ) -> Result<History, UmError> {
     // A file missing from the working copy may still have history (a
     // deleted or renamed-away file): the git check happens after repo
-    // location — PATH_NOT_FOUND is answered only when git has nothing
+    // location — FILE_NOT_FOUND is answered only when git has nothing
     // either (F-01 adjacent gap).
     let file_absent = !file.exists();
     let limit = limit.min(MAX_REVISIONS);
@@ -827,7 +827,7 @@ pub fn collect(
     let head_probe = git(&repo.root, &["rev-parse", "--verify", "HEAD"]);
     if file_absent && head_probe.is_err() {
         // G-03: an absent path in a repository with no commits never
-        // existed — PATH_NOT_FOUND, not a soft empty history
+        // existed — FILE_NOT_FOUND, not a soft empty history
         return Err(missing_history_path(file, ""));
     }
     if head_probe.is_err() {

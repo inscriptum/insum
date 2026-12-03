@@ -618,6 +618,24 @@ fn apply_report_truncation(response: &mut Value, report: &Report, committed: boo
 }
 
 /// Response of `migrate-ids` on a `.um` container (§7.2).
+fn ensure_unique_payload_paths(
+    descriptors: &[crate::model::NoteDescriptor],
+) -> Result<(), UmError> {
+    let mut payload_paths = std::collections::HashSet::with_capacity(descriptors.len());
+    for descriptor in descriptors {
+        if !payload_paths.insert(descriptor.path.as_str()) {
+            return Err(UmError::new(
+                ErrorCode::ManifestInvalid,
+                format!(
+                    "cannot migrate: multiple note descriptors refer to payload path {:?}",
+                    descriptor.path
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn migrate_um(
     path: &Path,
     filters: Option<&[String]>,
@@ -639,6 +657,11 @@ pub fn migrate_um(
 
     let mut container = after_source_check(path, UmContainer::open(path, limits))?;
     let file_rev_before = container.file_rev()?;
+
+    // A payload path is the migration write identity. Shared paths make
+    // manifest descriptors ambiguous for planning and staged validation, so
+    // refuse migration while keeping ordinary container reads available.
+    ensure_unique_payload_paths(&container.manifest.notes)?;
 
     // selection: note ids/titles (--note repeats) or every note needing
     // migration. A payload path is the descriptor identity: duplicate note
@@ -1817,6 +1840,23 @@ mod tests {
             3,
             "noteTitle + two paragraphs of the second doc"
         );
+    }
+
+    #[test]
+    fn migration_rejects_duplicate_payload_paths() {
+        let descriptors = [
+            crate::model::NoteDescriptor::parse(&json!({
+                "id":"01ARZ3NDEKTSV4RRFFQ69G5FAV", "path":"notes/shared.json", "order":0
+            }))
+            .unwrap(),
+            crate::model::NoteDescriptor::parse(&json!({
+                "id":"01ARZ3NDEKTSV4RRFFQ69G5FAW", "path":"notes/shared.json", "order":1
+            }))
+            .unwrap(),
+        ];
+        let error = ensure_unique_payload_paths(&descriptors).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ManifestInvalid);
+        assert!(error.message.contains("cannot migrate"));
     }
 
     /// D-1: the commit response is budgeted over its FINAL shape. The

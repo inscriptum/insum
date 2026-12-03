@@ -2,7 +2,7 @@
 //! input answers FILE_NOT_FOUND — never NOTE_NOT_FOUND, which sends
 //! agents hunting for a wrong note title. `history` is the documented
 //! exception: it reads git, not the live container bytes, and its
-//! absent-path contract (G-03) answers PATH_NOT_FOUND.
+//! absent-path contract (G-03) answers FILE_NOT_FOUND.
 
 use assert_cmd::Command;
 use insum_test_utils::{FixtureNote, ulid_seq, write_um};
@@ -265,7 +265,7 @@ fn directory_at_a_container_path_answers_a_deterministic_data_error() {
 /// history reads git, not the live container bytes: a torn working file
 /// serves its (empty, non-git) history like any untracked file — no
 /// container-integrity error, and never NOTE_NOT_FOUND. The absent path
-/// keeps the reviewed G-03 contract (PATH_NOT_FOUND, no git evidence).
+/// keeps the reviewed G-03 contract (FILE_NOT_FOUND, no git evidence).
 #[test]
 fn history_never_answers_note_not_found_on_torn_or_absent() {
     let fixture = Fixture::new("history");

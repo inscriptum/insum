@@ -9,9 +9,11 @@
 //!   single service comment; projection losses stay explicit as visible
 //!   text markers instead (§3.5 — no silent losses).
 //!
-//! Byte contract: `anchors: true` reproduces the annotated projection
-//! byte-for-byte; `anchors: false` differs only by the removed anchors and
-//! the comment → text marker shape. The projection is a read-only view: it
+//! Byte contract: `anchors: true` preserves the annotated projection's
+//! rendering and marker bytes; `anchors: false` removes anchor comments and
+//! renders comment markers as text markers. Escaping and markdown shaping
+//! can transform document text, so neither mode promises a byte-for-byte
+//! copy of source document values. The projection is a read-only view: it
 //! is never a storage format, has no parser and is never fed to `apply`;
 //! exact reading is JSON. Table cells are escaped by the single GFM shaping
 //! of [`crate::tables::escape_cell_text`] — the read projection does not

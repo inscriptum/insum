@@ -426,6 +426,35 @@ fn validate_reports_dangling_manifest_payload_as_warning() {
         strict["files"][0]["notes"][0]["errors"][0]["code"],
         "MANIFEST_DANGLING_REF"
     );
+    let uppercase = dir.path().join("uppercase.UM");
+    std::fs::copy(&path, &uppercase).unwrap();
+    let output = insum().arg("validate").arg(&uppercase).output().unwrap();
+    assert!(output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        value["files"][0]["notes"][0]["warnings"][0]["code"],
+        "MANIFEST_DANGLING_REF"
+    );
+}
+
+#[test]
+fn container_validation_uses_descriptor_marker_not_payload_marker() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("marker.um");
+    let manifest = json!({"format":"um","version":1,"type":"notepad","notes":[{"id":"01TESTNOTE000000000000000","path":"notes/page.json","order":0,"title":"T"}]});
+    let payload = json!({"format":"inscriptum-note","version":1,"features":{"block_ids":1},"document":{"type":"noteDoc","content":[{"type":"paragraph"}]}});
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (name, value) in [("manifest.json", manifest), ("notes/page.json", payload)] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+    zip.finish().unwrap();
+    let output = insum().arg("validate").arg(&path).output().unwrap();
+    assert!(output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["files"][0]["notes"][0]["valid"], true, "{value}");
 }
 
 #[test]

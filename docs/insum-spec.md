@@ -19,7 +19,9 @@ until then this document is the reference for consumers (agents and scripts).
 - An initially absent `.um` or `.note` argument returns `FILE_NOT_FOUND`
   (exit 3) with a path correction hint. If a file disappears after it was
   found, or its container bytes are empty or cut off, it returns `READ_TORN`
-  (exit 4) with a retry hint. This distinction applies to file arguments
+  (exit 4) with a retry hint for fail-fast commands. `search` reports a torn
+  file discovered during traversal in `skipped` and can exit successfully.
+  This distinction applies to file arguments
   across commands, including `ls`, `tree`, `read`, `search`, `validate`,
   `apply`, `migrate-ids`, and `page add`. `history` reads git: a deleted file
   with committed history still returns that history; an absent path with no

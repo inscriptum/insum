@@ -30,8 +30,8 @@ Work in progress. The first release is planned as `0.1.0`; see
 
 `insum migrate-ids <file> [--note <id>]... [--dry-run]` assigns guaranteed
 block IDs to a note's addressable blocks and stamps the
-`features.block_ids` marker. It is the **only writer** of the marker: the
-marker is stamped after the IDs of that exact note have been verified and
+`features.block_ids` marker. `page add` also writes the marker for the page it
+creates. The marker is stamped after the IDs of that exact note have been verified and
 fixed, together with the schema fingerprint they were verified under. The
 migration runs transactionally — a sidecar lock, revision rechecks inside
 the lock, validation of the result before an atomic replace — and `--dry-run`

@@ -352,7 +352,7 @@ fn validate_file(
     addressable: Option<&std::collections::BTreeSet<String>>,
     limits: &Limits,
 ) -> Result<Value, UmError> {
-    if path.extension().and_then(|ext| ext.to_str()) == Some("um") {
+    if insum_core::container::classify_extension(path) == Some("um") {
         return validate_um_file(path, strict, pm, addressable, limits);
     }
     let views = read_notes(path, None, limits, Revs::Skip)?.views;
@@ -434,13 +434,7 @@ fn validate_um_file(
         };
         let validation = insum_core::validate_note_doc_with_schema(
             &note.doc,
-            descriptor.block_ids_enabled()
-                || note
-                    .features
-                    .as_ref()
-                    .and_then(|f| f.get("block_ids"))
-                    .and_then(Value::as_u64)
-                    == Some(1),
+            descriptor.block_ids_enabled(),
             limits,
             pm,
             addressable,

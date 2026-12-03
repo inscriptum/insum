@@ -539,8 +539,18 @@ pub(crate) fn title_page_title(doc: &Value) -> Option<String> {
 fn inline_text_join(inline: &[Value]) -> String {
     inline
         .iter()
-        .filter_map(|node| node.get("text").and_then(Value::as_str))
-        .collect()
+        .filter_map(|node| match node.get("type").and_then(Value::as_str) {
+            Some("text") => node.get("text").and_then(Value::as_str).map(str::to_owned),
+            Some("hardBreak") => Some("\n".to_owned()),
+            Some("wikiLink") => node
+                .get("attrs")
+                .and_then(|attrs| attrs.get("text"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("")
 }
 
 fn invalid_manifest(message: impl Into<String>) -> UmError {
@@ -687,5 +697,21 @@ mod tests {
             {"type": "paragraph", "content": [{"type": "text", "text": "No heading"}]}
         ]});
         assert_eq!(note_title(None, &bare), None);
+    }
+
+    #[test]
+    fn title_extraction_includes_inline_atoms() {
+        let doc = json!({"type":"noteDoc","content":[{"type":"heading","content":[
+            {"type":"text","text":"Read "},
+            {"type":"wikiLink","attrs":{"path":"target","text":"this"}},
+            {"type":"hardBreak"},
+            {"type":"text","text":"next"}
+        ]}]});
+        assert_eq!(note_title(None, &doc).as_deref(), Some("Read this\nnext"));
+        assert_eq!(plain_page_title(&doc).as_deref(), Some("Read this\nnext"));
+        let title_doc = json!({"type":"noteDoc","content":[{"type":"noteTitle","content":[
+            {"type":"wikiLink","attrs":{"path":"target","text":"Label"}}
+        ]}]});
+        assert_eq!(title_page_title(&title_doc).as_deref(), Some("Label"));
     }
 }

@@ -789,16 +789,20 @@ fn version_json() -> serde_json::Value {
 
 /// Print exactly one JSON document plus a newline to stdout.
 fn print_json(value: &serde_json::Value, pretty: bool) {
-    let bytes = if pretty {
-        format!("{value:#}\n").into_bytes()
+    let result = if pretty {
+        writeln!(io::stdout().lock(), "{value:#}")
     } else {
-        format!("{value}\n").into_bytes()
+        writeln!(io::stdout().lock(), "{value}")
     };
-    write_stdout(&bytes);
+    handle_stdout_result(result);
 }
 
 fn write_stdout(bytes: &[u8]) {
-    if let Err(err) = write_bytes(&mut io::stdout().lock(), bytes) {
+    handle_stdout_result(write_bytes(&mut io::stdout().lock(), bytes));
+}
+
+fn handle_stdout_result(result: io::Result<()>) {
+    if let Err(err) = result {
         if err.kind() != io::ErrorKind::BrokenPipe {
             let diagnostic = format!("insum: failed to write stdout: {err}\n");
             let _ = write_bytes(&mut io::stderr().lock(), diagnostic.as_bytes());

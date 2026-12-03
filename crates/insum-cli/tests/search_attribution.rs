@@ -242,7 +242,9 @@ fn search_indexes_inline_code_marks_and_preserves_block_attribution() {
             ]}]}
         ]}]}),
         serde_json::json!({"type":"hljsCodeBlock","content":[
-            {"type":"text","text":"codeblock-code-token","marks":[{"type":"code"}]}
+            {"type":"hljsCodeBlockRow","content":[
+                {"type":"text","text":"codeblock-code-token","marks":[{"type":"code"}]}
+            ]}
         ]}),
     ];
     let file_path = dir.path().join("code.um");
@@ -263,7 +265,11 @@ fn search_indexes_inline_code_marks_and_preserves_block_attribution() {
             "/content/3/content/0/content/0/content/0",
             "table-code-token",
         ),
-        ("codeblock-code-token", "/content/4", "codeblock-code-token"),
+        (
+            "codeblock-code-token",
+            "/content/4/content/0",
+            "codeblock-code-token",
+        ),
     ] {
         let result = run_json(&["search", "-F", query, &file]);
         assert_eq!(result["complete"], true, "query {query}");
