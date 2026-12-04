@@ -5,6 +5,10 @@ both `insum-core` and `insum`) and `NPM_TOKEN` (with rights to publish
 `insum`) as repository Actions secrets. The built-in `GITHUB_TOKEN` needs
 contents write permission. Never store credentials in the repository.
 
+The workflow needs Node 24.19.0 and builds the renderer from one resolved
+plugin release in the plan and platform jobs. For local cargo-dist commands,
+run `scripts/build-renderer-kit.sh target/distribution` first.
+
 Confirm ownership and availability of both names in the registries. Update
 workspace version, changelog and lockfile, run CI, then push a matching version
 tag only after the release has been approved. The release workflow builds five

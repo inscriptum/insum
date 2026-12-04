@@ -5,10 +5,17 @@ out=$(mkdir -p "$1" && cd "$1" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 repo=inscriptum/obsidian-plugin
-release=$(gh api "repos/$repo/releases/latest")
+if [ -n "${INSUM_RENDERER_RELEASE:-}" ]; then
+  release=$(gh api "repos/$repo/releases/tags/$INSUM_RENDERER_RELEASE")
+else
+  release=$(gh api "repos/$repo/releases/latest")
+fi
 tag=$(printf '%s' "$release" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).tag_name')
 case "$tag" in ''|*[!A-Za-z0-9._-]*) echo 'Invalid release tag' >&2; exit 1;; esac
 revision=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+if [ -n "${INSUM_RENDERER_REVISION:-}" ] && [ "$revision" != "$INSUM_RENDERER_REVISION" ]; then
+  echo 'Renderer release revision changed during this build' >&2; exit 1
+fi
 unset GH_TOKEN GITHUB_TOKEN
 case "$revision" in *[!a-f0-9]*|'') echo 'Invalid commit SHA' >&2; exit 1;; esac
 [ "${#revision}" -eq 40 ] || { echo 'Invalid commit SHA length' >&2; exit 1; }

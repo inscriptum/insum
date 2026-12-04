@@ -28,3 +28,11 @@ advisories affecting DOMPurify 3.4.17's `SAFE_FOR_TEMPLATES` mode; the plugin
 renderer calls DOMPurify without that mode. This observation is not a security
 audit. The dependency is pinned by the plugin release; update it in the plugin
 and release a new version rather than silently substituting a different kit.
+
+The tag-triggered cargo-dist workflow resolves one release and commit in the
+plan job and rebuilds the same kit for each platform and global packaging job.
+The resulting release archives and npm package contain `renderer/` beside the
+binary. The npm installer verifies the archive checksum before extraction.
+`cargo install insum` installs only the binary: to use the renderer with that
+installation, obtain the matching release archive and place its `renderer/`
+directory next to the installed binary before using renderer-dependent commands.
