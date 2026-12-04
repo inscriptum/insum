@@ -9,6 +9,7 @@ and atomic block-level writes.
 Command groups:
 
 - **Read** — `ls`, `search`, `query`, `tree`, `block get`, `read`, `validate`, `schema`, `history`
+- **Export** — `export-html <file.um> <new-directory>`
 - **Write** — `migrate-ids` (shipped); `apply` (shipped — block-level
   writes by ID with a revision CAS; see [docs/insum-spec.md](docs/insum-spec.md),
   stage D)
@@ -25,10 +26,27 @@ Release setup and recovery are documented in [docs/releasing.md](docs/releasing.
 
 ## Requirements
 
-- Rust toolchain to build; the `insum` binary itself has no runtime
-  dependencies beyond the OS.
+- Rust toolchain to build. HTML export additionally needs Node.js and the
+  `renderer` directory from the matching release archive next to the binary.
 - `git` in PATH — only for `insum history` (it reads the git history of
   the target file); every other command works without git.
+
+## HTML export
+
+Run `insum export-html notebook.um site` to create a new directory containing
+`index.html` and its assets. The destination must not exist. The JSON response
+includes the validation report, its level and warnings, and renderer warnings.
+The bundled schema can perform partial validation; warnings describe checks it
+could not perform. The renderer uses a pinned CDN with integrity checking for
+Mermaid and retains readable source as a fallback. Node.js must satisfy the
+version in the renderer kit's `MANIFEST.json`.
+
+Known newer page schema versions are rejected. Older documents are validated
+and attempted, but migrations are not yet available in the kit; they may fail
+validation or render differently. The response lists known older pages under
+`legacy_pages_without_migration`. `cargo install` supplies only the executable:
+obtain the matching release archive and place its `renderer` folder alongside
+the binary before using HTML export.
 
 ## Status
 

@@ -7,6 +7,9 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Added
 
+- `insum export-html` creates a site for current `.um` documents with the
+  bundled Node renderer and reports validation and renderer warnings. Legacy
+  page migrations remain a separate renderer-kit task.
 - CI builds a verified Node renderer kit from the latest plugin release and
   stages it with the CLI, recording its source revision and checksums.
 - Prepared Cargo and npm packaging and a tag-triggered release workflow for

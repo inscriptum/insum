@@ -44,6 +44,13 @@ struct Cli {
 
 #[derive(clap::Subcommand, Debug)]
 enum Command {
+    /// Export a .um notebook as a local HTML site.
+    ExportHtml {
+        /// Input .um notebook.
+        file: PathBuf,
+        /// New destination directory (must not already exist).
+        output: PathBuf,
+    },
     /// List files and notes.
     Ls {
         /// Include hidden files.
@@ -423,6 +430,9 @@ fn main() {
                 .expect("writing clap help to memory cannot fail");
             write_stdout(&bytes);
             std::process::exit(0);
+        }
+        Some(Command::ExportHtml { file, output }) => {
+            commands::export_html::run(file, output, &limits).map(Output::Json)
         }
         Some(Command::Ls {
             path,

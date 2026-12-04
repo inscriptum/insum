@@ -114,6 +114,59 @@ impl UmContainer {
         notes
     }
 
+    /// Read registered image assets without extracting archive paths to disk.
+    pub fn read_export_assets(
+        &mut self,
+        limits: &Limits,
+    ) -> Result<Vec<(String, String, Vec<u8>)>, UmError> {
+        let assets = self
+            .manifest
+            .raw
+            .get("assets")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut result = Vec::new();
+        for asset in assets {
+            let (Some(id), Some(path)) = (
+                asset.get("id").and_then(Value::as_str),
+                asset.get("path").and_then(Value::as_str),
+            ) else {
+                return Err(UmError::new(
+                    ErrorCode::ManifestInvalid,
+                    "asset requires string id and path",
+                ));
+            };
+            check_entry_name(path)?;
+            if !path.starts_with("assets/") {
+                return Err(UmError::new(
+                    ErrorCode::ManifestInvalid,
+                    "asset path must be inside assets/",
+                ));
+            }
+            let mut entry = self.archive.by_name(path).map_err(|e| {
+                UmError::new(ErrorCode::ManifestInvalid, format!("asset {id:?}: {e}"))
+            })?;
+            if entry.size() > limits.max_entry_bytes as u64 {
+                return Err(limit_exceeded(format!(
+                    "asset {id:?} exceeds UM_MAX_ENTRY_BYTES"
+                )));
+            }
+            let mut bytes = Vec::new();
+            entry
+                .by_ref()
+                .take(limits.max_entry_bytes as u64 + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() > limits.max_entry_bytes {
+                return Err(limit_exceeded(format!(
+                    "asset {id:?} exceeds UM_MAX_ENTRY_BYTES"
+                )));
+            }
+            result.push((id.to_owned(), path.to_owned(), bytes));
+        }
+        Ok(result)
+    }
+
     pub fn find_note(&self, note_id: &str) -> Result<&NoteDescriptor, UmError> {
         self.manifest
             .notes
