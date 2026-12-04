@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 package=$1
+# npm treats a bare relative path with a slash as a GitHub shorthand.
+case "$package" in
+  /*|./*|../*) ;;
+  *) package="./$package" ;;
+esac
 version=$(tar -xOzf "$package" package/package.json | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
