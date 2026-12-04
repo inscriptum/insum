@@ -24,7 +24,7 @@ unsupported platforms. Building from Cargo requires Rust 1.89 or newer.
 
 Release setup and recovery are documented in [docs/releasing.md](docs/releasing.md).
 
-After the first release, macOS and Linux users can download and run the release's
+After the first release, macOS and glibc-based Linux users can download and run the release's
 `insum-installer.sh`; Windows x64 users can run `insum-installer.ps1` in
 PowerShell. The scripts install both the binary and renderer, verify the archive
 SHA-256, and print the installation directory to add to `PATH`. They use

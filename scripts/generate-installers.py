@@ -4,6 +4,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 ARCHIVES = {
@@ -15,8 +16,14 @@ ARCHIVES = {
 }
 
 
+def release_url(tag):
+    if not re.fullmatch(r'[A-Za-z0-9._+/-]+', tag):
+        raise ValueError('invalid release tag')
+    return f'https://github.com/inscriptum/insum/releases/download/{quote(tag, safe="")}'
+
+
 def generate(directory, base_url):
-    if not re.fullmatch(r'https://[A-Za-z0-9._~/-]+', base_url):
+    if not re.fullmatch(r'https://[A-Za-z0-9._~%/-]+', base_url):
         raise ValueError('invalid release base URL')
     substitutions = {'BASE_URL': base_url}
     for key, name in ARCHIVES.items():
@@ -35,6 +42,8 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('tag')
     args = parser.parse_args()
-    if not re.fullmatch(r'[A-Za-z0-9._-]+', args.tag):
-        parser.error('invalid release tag')
-    generate(args.directory, f'https://github.com/inscriptum/insum/releases/download/{args.tag}')
+    try:
+        url = release_url(args.tag)
+    except ValueError as error:
+        parser.error(str(error))
+    generate(args.directory, url)

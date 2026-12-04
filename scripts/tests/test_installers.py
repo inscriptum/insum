@@ -80,6 +80,9 @@ class ShellInstallerTest(unittest.TestCase):
 
 
 class InstallerGeneratorTest(unittest.TestCase):
+    def test_encodes_slash_tags(self):
+        self.assertTrue(installers.release_url('releases/v0.1.0').endswith('/releases%2Fv0.1.0'))
+
     def test_refuses_missing_artifact_and_invalid_url(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(FileNotFoundError):
@@ -137,6 +140,11 @@ class WindowsInstallerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('SHA-256 mismatch', result.stderr)
         self.assertEqual((self.install / 'insum.exe').read_text(), 'previous')
+
+    def test_accepts_x86_powershell_on_x64_windows(self):
+        self.env.update(PROCESSOR_ARCHITECTURE='x86', PROCESSOR_ARCHITEW6432='AMD64')
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(os.environ.get('INSUM_INSTALLER_SMOKE'), 'requires built CLI and renderer')
     def test_installs_real_binary_and_renderer(self):
