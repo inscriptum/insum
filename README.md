@@ -16,26 +16,60 @@ Command groups:
 
 ## Installation
 
-After the first release, install with `cargo install insum` or
-`npm install -g insum`. Prebuilt npm binaries support macOS (arm64 and x64),
-Linux glibc (arm64 and x64) and Windows x64. The npm installer verifies the
-SHA-256 digest of the downloaded archive before extraction and reports
-unsupported platforms. Building from Cargo requires Rust 1.89 or newer.
+### Install via npm
+
+Install insum globally with npm:
+
+```sh
+npm install -g insum
+```
+
+The package installs the CLI and HTML renderer together.
+
+### Quick install
+
+Use the installer for your platform:
+
+```sh
+# macOS / Linux
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/inscriptum/insum/releases/latest/download/insum-installer.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/inscriptum/insum/releases/latest/download/insum-installer.ps1 | iex
+```
+
+The installers download the CLI and renderer and verify the archive checksum.
+They print the directory to add to `PATH`: `~/.insum/bin` on macOS and Linux,
+or `%LOCALAPPDATA%\insum\bin` on Windows. Set `INSUM_INSTALL_DIR` to choose
+another directory.
+
+### Manual installation
+
+Download the archive for your platform from [GitHub Releases](https://github.com/inscriptum/insum/releases),
+extract it, and add its directory to `PATH`. Keep `renderer/` next to the
+`insum` executable.
+
+### Install via Cargo
+
+```sh
+cargo install insum
+```
+
+Cargo installs the CLI executable. To use HTML export, also copy `renderer/`
+from the matching release archive next to the installed executable.
+
+Prebuilt releases support macOS (arm64 and x64), Linux glibc (arm64 and x64),
+and Windows x64. HTML export requires a compatible Node.js version; the
+renderer kit's `MANIFEST.json` lists supported versions. Building from Cargo
+requires Rust 1.89 or newer.
 
 Release setup and recovery are documented in [docs/releasing.md](docs/releasing.md).
 
-After the first release, macOS and glibc-based Linux users can download and run the release's
-`insum-installer.sh`; Windows x64 users can run `insum-installer.ps1` in
-PowerShell. The scripts install both the binary and renderer, verify the archive
-SHA-256, and print the installation directory to add to `PATH`. They use
-`~/.insum/bin` on Unix and `%LOCALAPPDATA%\insum\bin` on Windows by default;
-set `INSUM_INSTALL_DIR` to select another directory. Node.js is still required
-for HTML export. Installers are published with each GitHub Release.
-
 ## Requirements
 
-- Rust toolchain to build. HTML export additionally needs Node.js and the
-  `renderer` directory from the matching release archive next to the binary.
+- HTML export needs Node.js and the renderer included in the release archive.
 - `git` in PATH — only for `insum history` (it reads the git history of
   the target file); every other command works without git.
 
@@ -61,8 +95,7 @@ the binary before using HTML export.
 
 ## Status
 
-Work in progress. The first release is planned as `0.1.0`; see
-[CHANGELOG.md](CHANGELOG.md) for what already works and
+See [CHANGELOG.md](CHANGELOG.md) for what already works and
 [docs/insum-spec.md](docs/insum-spec.md) for the CLI behavior contract.
 
 ## Writing: `migrate-ids` and the `features.block_ids` marker
