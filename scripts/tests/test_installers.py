@@ -111,7 +111,7 @@ class WindowsInstallerTest(unittest.TestCase):
         self.install = self.root / 'install dir'
         self.env = dict(os.environ, INSUM_INSTALL_DIR=str(self.install), TEST_ARCHIVE=str(self.archive), TEST_INSTALLER=str(self.dist / 'insum-installer.ps1'))
         self.wrapper = self.root / 'wrapper.ps1'
-        self.wrapper.write_text('function Invoke-WebRequest { param($Uri, $OutFile, $UseBasicParsing) Copy-Item -LiteralPath $env:TEST_ARCHIVE -Destination $OutFile }\n& $env:TEST_INSTALLER\n', encoding='utf8')
+        self.wrapper.write_text('function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item -LiteralPath $env:TEST_ARCHIVE -Destination $OutFile }\n& $env:TEST_INSTALLER\n', encoding='utf8')
 
     def tearDown(self):
         self.temp.cleanup()
@@ -150,7 +150,7 @@ class WindowsInstallerTest(unittest.TestCase):
     def test_installs_real_binary_and_renderer(self):
         import zipfile
         prefix = 'insum-x86_64-pc-windows-msvc/'
-        with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
             archive.write(ROOT / 'target/debug/insum.exe', prefix + 'insum.exe')
             renderer = ROOT / 'target/distribution/renderer'
             for item in renderer.rglob('*'):
