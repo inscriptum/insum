@@ -64,16 +64,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: clippy, rustfmt
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 24.19.0
       - name: Verify source
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo test --workspace --all-features
           cmp schema/inscriptum-schema.json crates/insum-core/schema/inscriptum-schema.json
-          python3 -m unittest discover -s scripts/tests
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
-        with:
-          node-version: 24.19.0
+          node --test scripts/tests/*.test.mjs
       - name: Resolve and build renderer
         id: renderer
         shell: bash
@@ -249,9 +249,9 @@ jobs:
           tag_args=(); if [ -n "$RELEASE_TAG" ]; then tag_args+=("--tag=$RELEASE_TAG"); fi
           dist build "${tag_args[@]}" --output-format=json "--artifacts=global" > dist-manifest.json
           echo "dist ran successfully"
-          python3 scripts/secure-npm-package.py
+          node scripts/secure-npm-package.mjs
           release_tag=$(jq -r .announcement_tag dist-manifest.json)
-          python3 scripts/generate-installers.py target/distrib "$release_tag"
+          node scripts/generate-installers.mjs target/distrib "$release_tag"
           cd target/distrib
           sha256sum insum-npm-package.tar.gz > npm-package.sha256
           sed -i '/\*insum-npm-package.tar.gz$/d' sha256.sum
@@ -367,6 +367,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 24.19.0
       - name: Publish crates in dependency order
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_TOKEN }}

@@ -41,10 +41,7 @@ jobs:
       - name: Test release installers
         env:
           INSUM_INSTALLER_SMOKE: '1'
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then python -m unittest discover -s scripts/tests -p 'test_installers.py'
-          else python3 -m unittest discover -s scripts/tests -p 'test_installers.py'; fi
+        run: node --test scripts/tests/installers.test.mjs
       - name: Stage binary
         shell: bash
         run: |

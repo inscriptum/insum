@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(p["version"] for p in d["packages"] if p["name"] == "insum"))')
+version=$(cargo metadata --no-deps --format-version 1 | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).packages.find(p => p.name === "insum").version')
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
 for crate in insum-core insum; do
@@ -8,7 +8,7 @@ for crate in insum-core insum; do
   case "$status" in
     200)
       cargo package --locked -p "$crate"
-      expected=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"]["checksum"])' "$response")
+      expected=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version.checksum' "$response")
       actual=$(sha256sum "target/package/$crate-$version.crate" | cut -d ' ' -f 1)
       if [ "$expected" != "$actual" ]; then echo "Existing $crate archive checksum differs" >&2; exit 1; fi
       printf '%s %s already published with matching checksum\n' "$crate" "$version" ;;
