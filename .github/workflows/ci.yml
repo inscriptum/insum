@@ -38,6 +38,13 @@ jobs:
         env:
           INSUM_TEST_RENDERER: ${{ github.workspace }}/target/distribution/renderer
         run: cargo test -p insum --test export_html real_renderer_exports_registered_image_when_available
+      - name: Test release installers
+        env:
+          INSUM_INSTALLER_SMOKE: '1'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then python -m unittest discover -s scripts/tests
+          else python3 -m unittest discover -s scripts/tests; fi
       - name: Stage binary
         shell: bash
         run: |
