@@ -1,0 +1,136 @@
+$ErrorActionPreference = 'Stop'
+
+$baseUrl = '@BASE_URL@'.TrimEnd('/')
+$expectedSha256 = '@WINDOWS_SHA256@'
+$archiveName = 'insum-x86_64-pc-windows-msvc.zip'
+
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
+    throw 'insum does not provide a Windows ARM64 build. This installer supports x64 only.'
+}
+if ([Environment]::Is64BitOperatingSystem -eq $false -or
+    ($env:PROCESSOR_ARCHITECTURE -notin @('AMD64', 'x86_64') -and $env:PROCESSOR_ARCHITEW6432 -notin @('AMD64', 'x86_64'))) {
+    throw 'This installer supports Windows x64 only.'
+}
+if ($expectedSha256 -notmatch '^[A-Fa-f0-9]{64}$') {
+    throw 'Installer template has an invalid Windows SHA-256 value.'
+}
+if ([string]::IsNullOrWhiteSpace($baseUrl) -or $baseUrl -match '^@') {
+    throw 'Installer template has an invalid base URL.'
+}
+
+$installDir = if ([string]::IsNullOrWhiteSpace($env:INSUM_INSTALL_DIR)) {
+    Join-Path $env:LOCALAPPDATA 'insum\bin'
+} else {
+    [Environment]::ExpandEnvironmentVariables($env:INSUM_INSTALL_DIR)
+}
+$installDir = [IO.Path]::GetFullPath($installDir)
+$parentDir = Split-Path -Parent $installDir
+$stageDir = Join-Path $parentDir ('.insum-stage-' + [Guid]::NewGuid().ToString('N'))
+$backupDir = Join-Path $parentDir ('.insum-backup-' + [Guid]::NewGuid().ToString('N'))
+$tempDir = Join-Path ([IO.Path]::GetTempPath()) ('insum-install-' + [Guid]::NewGuid().ToString('N'))
+$backupBinary = Join-Path $backupDir 'insum.exe'
+$backupRenderer = Join-Path $backupDir 'renderer'
+$movedBinary = $false
+$movedRenderer = $false
+$installedBinary = $false
+$installedRenderer = $false
+
+try {
+    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+    $archivePath = Join-Path $tempDir $archiveName
+    $archiveUrl = "$baseUrl/$archiveName"
+    Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+
+    $actualSha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
+    if ($actualSha256 -ine $expectedSha256) {
+        throw "SHA-256 mismatch for downloaded archive. Expected $expectedSha256; got $actualSha256."
+    }
+
+    $extractDir = Join-Path $tempDir 'extracted'
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
+    $rootDirs = @(Get-ChildItem -LiteralPath $extractDir -Directory)
+    if ($rootDirs.Count -ne 1) {
+        throw "Expected exactly one root directory in the archive; found $($rootDirs.Count)."
+    }
+    $releaseRoot = $rootDirs[0].FullName
+    $binary = Join-Path $releaseRoot 'insum.exe'
+    $renderer = Join-Path $releaseRoot 'renderer'
+    if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
+        throw 'The release archive does not contain insum.exe at its root.'
+    }
+    if (-not (Test-Path -LiteralPath $renderer -PathType Container)) {
+        throw 'The release archive does not contain the renderer directory.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $renderer 'entry.mjs') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $renderer 'MANIFEST.json') -PathType Leaf)) {
+        throw 'The release archive contains an incomplete renderer directory.'
+    }
+
+    $nodeCommand = Get-Command node -ErrorAction SilentlyContinue
+    if ($null -ne $nodeCommand) {
+        $stagedEntryPath = Join-Path $renderer 'entry.mjs'
+        try {
+            & $nodeCommand.Source -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).catch((error) => { console.error(error); process.exit(1); })' $stagedEntryPath
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning 'Node.js could not import the staged renderer entry point; the renderer may be incomplete or incompatible.'
+            }
+        } catch {
+            Write-Warning "Could not check the staged renderer with Node.js: $($_.Exception.Message)"
+        }
+    }
+
+    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+    Copy-Item -LiteralPath $binary -Destination (Join-Path $stageDir 'insum.exe')
+    Copy-Item -LiteralPath $renderer -Destination (Join-Path $stageDir 'renderer') -Recurse
+
+    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    if (Test-Path -LiteralPath (Join-Path $installDir 'insum.exe')) {
+        Move-Item -LiteralPath (Join-Path $installDir 'insum.exe') -Destination $backupBinary
+        $movedBinary = $true
+    }
+    if (Test-Path -LiteralPath (Join-Path $installDir 'renderer')) {
+        Move-Item -LiteralPath (Join-Path $installDir 'renderer') -Destination $backupRenderer
+        $movedRenderer = $true
+    }
+    Move-Item -LiteralPath (Join-Path $stageDir 'insum.exe') -Destination (Join-Path $installDir 'insum.exe')
+    $installedBinary = $true
+    Move-Item -LiteralPath (Join-Path $stageDir 'renderer') -Destination (Join-Path $installDir 'renderer')
+    $installedRenderer = $true
+    $movedBinary = $false
+    $movedRenderer = $false
+    Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+} catch {
+    if ($installedBinary -and (Test-Path -LiteralPath (Join-Path $installDir 'insum.exe'))) {
+        Remove-Item -LiteralPath (Join-Path $installDir 'insum.exe') -Force
+    }
+    if ($installedRenderer -and (Test-Path -LiteralPath (Join-Path $installDir 'renderer'))) {
+        Remove-Item -LiteralPath (Join-Path $installDir 'renderer') -Recurse -Force
+    }
+    if ($movedBinary -and (Test-Path -LiteralPath $backupBinary)) {
+        Move-Item -LiteralPath $backupBinary -Destination (Join-Path $installDir 'insum.exe')
+        $movedBinary = $false
+    }
+    if ($movedRenderer -and (Test-Path -LiteralPath $backupRenderer)) {
+        Move-Item -LiteralPath $backupRenderer -Destination (Join-Path $installDir 'renderer')
+        $movedRenderer = $false
+    }
+    throw
+} finally {
+    foreach ($path in @($stageDir, $tempDir)) {
+        if (Test-Path -LiteralPath $path) {
+            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if (-not $movedBinary -and -not $movedRenderer -and (Test-Path -LiteralPath $backupDir)) {
+        Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if ($null -eq $nodeCommand) {
+    Write-Warning 'Node.js was not found on PATH. The installed renderer kit may not work with export-html until a supported Node.js version is installed.'
+}
+
+Write-Host "Installed insum to $installDir"
+Write-Host "Add this directory to your PATH to run insum from any PowerShell window: $installDir"

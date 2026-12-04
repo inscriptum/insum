@@ -18,6 +18,13 @@ package embeds SHA-256 values computed from the built archives; the installer
 checks them before extraction. It needs Node.js and the platform archive tools
 used by cargo-dist.
 
+The global build also generates `insum-installer.sh` (macOS and Linux) and
+`insum-installer.ps1` (Windows x64), binding each script to the hashes of this
+release's platform archives. Both install the binary and renderer together;
+the scripts and their checksums are included in the GitHub Release. The CI
+matrix tests installation, updates, rejected checksums and the installed
+renderer on each supported operating system.
+
 Rerun a failed workflow on the same tag after resolving the error. Existing
 GitHub release assets must match the rebuilt files; a mismatch fails rather
 than replacing released content. A published npm version is accepted only when

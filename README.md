@@ -24,6 +24,14 @@ unsupported platforms. Building from Cargo requires Rust 1.89 or newer.
 
 Release setup and recovery are documented in [docs/releasing.md](docs/releasing.md).
 
+After the first release, macOS and glibc-based Linux users can download and run the release's
+`insum-installer.sh`; Windows x64 users can run `insum-installer.ps1` in
+PowerShell. The scripts install both the binary and renderer, verify the archive
+SHA-256, and print the installation directory to add to `PATH`. They use
+`~/.insum/bin` on Unix and `%LOCALAPPDATA%\insum\bin` on Windows by default;
+set `INSUM_INSTALL_DIR` to select another directory. Node.js is still required
+for HTML export. Installers are published with each GitHub Release.
+
 ## Requirements
 
 - Rust toolchain to build. HTML export additionally needs Node.js and the

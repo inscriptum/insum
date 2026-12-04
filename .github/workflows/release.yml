@@ -250,10 +250,13 @@ jobs:
           dist build "${tag_args[@]}" --output-format=json "--artifacts=global" > dist-manifest.json
           echo "dist ran successfully"
           python3 scripts/secure-npm-package.py
+          release_tag=$(jq -r .announcement_tag dist-manifest.json)
+          python3 scripts/generate-installers.py target/distrib "$release_tag"
           cd target/distrib
           sha256sum insum-npm-package.tar.gz > npm-package.sha256
           sed -i '/\*insum-npm-package.tar.gz$/d' sha256.sum
           cat npm-package.sha256 >> sha256.sum
+          sha256sum insum-installer.sh insum-installer.ps1 >> sha256.sum
           cd ../..
 
           # Parse out what we just built and upload it to scratch storage
@@ -268,6 +271,8 @@ jobs:
           name: artifacts-build-global
           path: |
             ${{ steps.cargo-dist.outputs.paths }}
+            target/distrib/insum-installer.sh
+            target/distrib/insum-installer.ps1
             ${{ env.BUILD_MANIFEST_NAME }}
   # Determines if we should publish/announce
   host:
