@@ -72,3 +72,20 @@ test('npm retry requires matching registry integrity', { skip: process.platform 
     assert.equal(result.status, expected, result.stderr);
   }
 });
+
+test('npm publish receives a local path for a relative archive', { skip: process.platform === 'win32' }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'insum-publish-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pkg = join(root, 'package');
+  mkdirSync(pkg);
+  mkdirSync(join(root, 'artifacts'));
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ version: '0.1.0' }));
+  execFileSync('tar', ['-czf', join(root, 'artifacts/package.tar.gz'), '-C', root, 'package']);
+  writeFileSync(join(root, 'curl'), '#!/bin/sh\nprintf 404\n', { mode: 0o755 });
+  writeFileSync(join(root, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$MOCK_ARGS"\n', { mode: 0o755 });
+  const args = join(root, 'npm-args');
+  const env = { ...process.env, PATH: `${root}:${process.env.PATH}`, MOCK_ARGS: args };
+  const result = spawnSync('bash', [join(scripts, 'publish-npm.sh'), 'artifacts/package.tar.gz'], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readFileSync(args, 'utf8').trim().split('\n'), ['publish', '--access', 'public', './artifacts/package.tar.gz']);
+});
