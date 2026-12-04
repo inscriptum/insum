@@ -5,6 +5,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- CI builds a verified Node renderer kit from the latest plugin release and
+  stages it with the CLI, recording its source revision and checksums.
+
 ### Fixed
 
 - CLI output handles a closed stdout pipe without panicking (exit 141 on Unix,
