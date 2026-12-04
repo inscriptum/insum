@@ -1,5 +1,6 @@
 [package]
-name = "insum-cli"
+name = "insum"
+exclude = ["tests/**"]
 description = "insum — CLI for reading and writing Inscriptum knowledge bases (.um / .note)"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +13,7 @@ name = "insum"
 path = "src/main.rs"
 
 [dependencies]
-insum-core = { path = "../insum-core" }
+insum-core = { path = "../insum-core", version = "0.1.0" }
 clap = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }

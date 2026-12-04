@@ -26,7 +26,7 @@ const PLUGIN_SCHEMA_SUBPATH: &str = ".obsidian/plugins/inscriptum/schema.json";
 /// by hand; `plugin_version` is excluded from the hash, so refreshes are
 /// rare). Reserve for reading and diagnostics only — it is not evidence of
 /// applicability to a concrete document.
-const BUNDLED_ARTIFACT: &str = include_str!("../../../schema/inscriptum-schema.json");
+const BUNDLED_ARTIFACT: &str = include_str!("../schema/inscriptum-schema.json");
 
 /// The parsed schema artifact: typed views over the raw JSON, unknown
 /// fields stay in `raw`.

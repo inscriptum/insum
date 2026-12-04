@@ -1,5 +1,6 @@
 [package]
 name = "insum-test-utils"
+publish = false
 description = "Fixture generation for insum tests: valid .um containers and .note documents"
 version.workspace = true
 edition.workspace = true

@@ -13,6 +13,16 @@ Command groups:
   writes by ID with a revision CAS; see [docs/insum-spec.md](docs/insum-spec.md),
   stage D)
 
+## Installation
+
+After the first release, install with `cargo install insum` or
+`npm install -g insum`. Prebuilt npm binaries support macOS (arm64 and x64),
+Linux glibc (arm64 and x64) and Windows x64. The npm installer verifies the
+SHA-256 digest of the downloaded archive before extraction and reports
+unsupported platforms. Building from Cargo requires Rust 1.89 or newer.
+
+Release setup and recovery are documented in [docs/releasing.md](docs/releasing.md).
+
 ## Requirements
 
 - Rust toolchain to build; the `insum` binary itself has no runtime

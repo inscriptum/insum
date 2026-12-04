@@ -9,6 +9,8 @@ Format — Keep a Changelog; versioning — SemVer.
 
 - CI builds a verified Node renderer kit from the latest plugin release and
   stages it with the CLI, recording its source revision and checksums.
+- Prepared Cargo and npm packaging and a tag-triggered release workflow for
+  five macOS, Linux and Windows targets, with npm archive checksum validation.
 
 ### Fixed
 
