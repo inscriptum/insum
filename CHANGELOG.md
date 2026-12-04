@@ -9,7 +9,7 @@ Format — Keep a Changelog; versioning — SemVer.
 
 - Release installers for macOS, Linux and Windows x64 install the CLI and its
   renderer together and verify platform archive checksums.
-- `insum export-html` creates a site for current `.um` documents with the
+- `insum export html` creates a site for current `.um` documents with the
   bundled Node renderer and reports validation and renderer warnings. Legacy
   page migrations remain a separate renderer-kit task.
 - CI builds a verified Node renderer kit from the latest plugin release and

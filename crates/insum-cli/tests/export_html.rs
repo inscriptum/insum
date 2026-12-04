@@ -8,6 +8,22 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 
+#[test]
+fn export_help_exposes_the_html_format() {
+    let output = Command::new(env!("CARGO_BIN_EXE_insum"))
+        .args(["export", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("html"));
+    let output = Command::new(env!("CARGO_BIN_EXE_insum"))
+        .args(["export", "html", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("<FILE> <OUTPUT>"));
+}
+
 fn setup() -> (TempDir, std::path::PathBuf) {
     let tmp = TempDir::new().unwrap();
     let exe = tmp
@@ -89,7 +105,8 @@ fn real_renderer_exports_registered_image_when_available() {
     let output = tmp.path().join("site");
     notebook(&input, 4);
     let run = Command::new(exe)
-        .arg("export-html")
+        .arg("export")
+        .arg("html")
         .arg(input)
         .arg(&output)
         .output()
@@ -112,7 +129,8 @@ fn exports_assets_reports_warnings_and_does_not_overwrite() {
     notebook(&input, 4);
     let run = || {
         Command::new(&exe)
-            .arg("export-html")
+            .arg("export")
+            .arg("html")
             .arg(&input)
             .arg(&output)
             .output()
@@ -151,7 +169,8 @@ fn rejects_newer_page_before_starting_renderer() {
     let output = tmp.path().join("site");
     notebook(&input, 5);
     let run = Command::new(exe)
-        .arg("export-html")
+        .arg("export")
+        .arg("html")
         .arg(input)
         .arg(&output)
         .output()
@@ -171,7 +190,8 @@ fn bounds_renderer_response_before_parsing() {
     notebook(&input, 4);
     let run = Command::new(exe)
         .env("UM_MAX_TOTAL_BYTES", "8192")
-        .arg("export-html")
+        .arg("export")
+        .arg("html")
         .arg(input)
         .arg(&output)
         .output()
@@ -192,7 +212,8 @@ fn non_utf8_output_path_is_reported_without_panic() {
         .join(std::ffi::OsString::from_vec(b"site-\xff".to_vec()));
     notebook(&input, 4);
     let run = Command::new(exe)
-        .arg("export-html")
+        .arg("export")
+        .arg("html")
         .arg(input)
         .arg(&output)
         .output()

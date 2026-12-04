@@ -129,7 +129,7 @@ try {
 }
 
 if ($null -eq $nodeCommand) {
-    Write-Warning 'Node.js was not found on PATH. The installed renderer kit may not work with export-html until a supported Node.js version is installed.'
+    Write-Warning 'Node.js was not found on PATH. The installed renderer kit may not work with export html until a supported Node.js version is installed.'
 }
 
 Write-Host "Installed insum to $installDir"

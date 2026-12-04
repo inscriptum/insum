@@ -9,7 +9,7 @@ and atomic block-level writes.
 Command groups:
 
 - **Read** — `ls`, `search`, `query`, `tree`, `block get`, `read`, `validate`, `schema`, `history`
-- **Export** — `export-html <file.um> <new-directory>`
+- **Export** — `export html <file.um> <new-directory>`
 - **Write** — `migrate-ids` (shipped); `apply` (shipped — block-level
   writes by ID with a revision CAS; see [docs/insum-spec.md](docs/insum-spec.md),
   stage D)
@@ -41,7 +41,7 @@ for HTML export. Installers are published with each GitHub Release.
 
 ## HTML export
 
-Run `insum export-html notebook.um site` to create a new directory containing
+Run `insum export html notebook.um site` to create a new directory containing
 `index.html` and its assets. The destination must not exist. The JSON response
 includes the validation report, its level and warnings, and renderer warnings.
 The bundled schema can perform partial validation; warnings describe detected

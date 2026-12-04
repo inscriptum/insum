@@ -41,7 +41,7 @@ pub fn run(file: &Path, output: &Path, limits: &Limits) -> Result<Value, UmError
         .extension()
         .is_some_and(|v| v.eq_ignore_ascii_case("um"))
     {
-        return Err(UmError::usage("export-html requires a .um notebook"));
+        return Err(UmError::usage("export html requires a .um notebook"));
     }
     let exe = std::env::current_exe()?;
     let kit = exe
