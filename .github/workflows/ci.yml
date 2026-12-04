@@ -18,6 +18,9 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@54e2af0a8339c0435fa1de94002eab349a2f15ef # v2.7.3
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 24.19.0
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -26,6 +29,28 @@ jobs:
         run: cargo build --all-targets
       - name: Test
         run: cargo test --workspace --all-features
+      - name: Build and verify renderer kit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/build-renderer-kit.sh target/distribution
+      - name: Test export with packaged renderer
+        env:
+          INSUM_TEST_RENDERER: ${{ github.workspace }}/target/distribution/renderer
+        run: cargo test -p insum --test export_html real_renderer_exports_registered_image_when_available
+      - name: Test release installers
+        env:
+          INSUM_INSTALLER_SMOKE: '1'
+        run: node --test scripts/tests/installers.test.mjs
+      - name: Stage binary
+        shell: bash
+        run: |
+          cp target/debug/insum${{ runner.os == 'Windows' && '.exe' || '' }} target/distribution/
+          tar -czf target/insum-${{ runner.os }}.tar.gz -C target/distribution .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: insum-${{ matrix.os }}
+          path: target/insum-${{ runner.os }}.tar.gz
 
   corpus-generate:
     # §4.8: the corpus is regenerated from the artifact and must be

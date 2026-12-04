@@ -2,6 +2,7 @@
 
 pub mod apply;
 pub mod block;
+pub mod export_html;
 pub mod history;
 pub mod ls;
 pub mod migrate_ids;

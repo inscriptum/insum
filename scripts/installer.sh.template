@@ -1,0 +1,63 @@
+#!/bin/sh
+set -eu
+base_url='@BASE_URL@'
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64) archive=insum-aarch64-apple-darwin.tar.xz; expected='@MAC_ARM_SHA256@' ;;
+  Darwin:x86_64) archive=insum-x86_64-apple-darwin.tar.xz; expected='@MAC_X64_SHA256@' ;;
+  Linux:aarch64|Linux:arm64) archive=insum-aarch64-unknown-linux-gnu.tar.xz; expected='@LINUX_ARM_SHA256@' ;;
+  Linux:x86_64) archive=insum-x86_64-unknown-linux-gnu.tar.xz; expected='@LINUX_X64_SHA256@' ;;
+  *) echo 'Unsupported operating system or architecture.' >&2; exit 1 ;;
+esac
+command -v curl >/dev/null || { echo 'curl is required.' >&2; exit 1; }
+install_dir=${INSUM_INSTALL_DIR:-"$HOME/.insum/bin"}
+mkdir -p "$install_dir"
+install_dir=$(cd "$install_dir" && pwd)
+work=$(mktemp -d "$install_dir/.insum-install.XXXXXXXX")
+restore=0
+moved_binary=0
+moved_renderer=0
+installed_binary=0
+installed_renderer=0
+cleanup() {
+  if [ "$restore" = 1 ]; then
+    [ "$installed_binary" = 0 ] || rm -rf "$install_dir/insum"
+    [ "$installed_renderer" = 0 ] || rm -rf "$install_dir/renderer"
+    if [ "$moved_binary" = 1 ] && { [ -e "$work/old-insum" ] || [ -L "$work/old-insum" ]; }; then mv "$work/old-insum" "$install_dir/insum" || return; fi
+    if [ "$moved_renderer" = 1 ] && { [ -e "$work/old-renderer" ] || [ -L "$work/old-renderer" ]; }; then mv "$work/old-renderer" "$install_dir/renderer" || return; fi
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 "$base_url/$archive" -o "$work/archive"
+if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$work/archive"); actual=${actual%% *}
+elif command -v shasum >/dev/null 2>&1; then actual=$(shasum -a 256 "$work/archive"); actual=${actual%% *}
+else echo 'sha256sum or shasum is required.' >&2; exit 1; fi
+[ "$actual" = "$expected" ] || { echo 'Archive SHA-256 mismatch.' >&2; exit 1; }
+mkdir "$work/unpack"
+tar -xJf "$work/archive" -C "$work/unpack"
+root="$work/unpack/${archive%.tar.xz}"
+[ -f "$root/insum" ] && [ -f "$root/renderer/entry.mjs" ] && [ -f "$root/renderer/MANIFEST.json" ] || { echo 'Invalid archive layout.' >&2; exit 1; }
+# Keep backups in the same filesystem and restore them on a failed update.
+restore=1
+if [ -e "$install_dir/insum" ] || [ -L "$install_dir/insum" ]; then
+  moved_binary=1
+  mv "$install_dir/insum" "$work/old-insum"
+fi
+if [ -e "$install_dir/renderer" ] || [ -L "$install_dir/renderer" ]; then
+  moved_renderer=1
+  mv "$install_dir/renderer" "$work/old-renderer"
+fi
+installed_binary=1
+mv "$root/insum" "$install_dir/insum"
+installed_renderer=1
+mv "$root/renderer" "$install_dir/renderer"
+chmod +x "$install_dir/insum"
+restore=0
+printf 'Installed insum and renderer in %s\n' "$install_dir"
+case ":$PATH:" in *":$install_dir:"*) ;; *) printf 'Add this directory to PATH: %s\n' "$install_dir" ;; esac
+if ! command -v node >/dev/null 2>&1; then
+  echo 'Warning: Node.js is required for HTML export; see renderer/MANIFEST.json for supported versions.' >&2
+elif ! node --input-type=module -e 'import(process.argv[1]).catch(() => process.exit(1))' "$install_dir/renderer/entry.mjs" >/dev/null 2>&1; then
+  echo 'Warning: renderer could not run with this Node.js; see renderer/MANIFEST.json for supported versions.' >&2
+fi

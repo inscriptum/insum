@@ -44,6 +44,11 @@ struct Cli {
 
 #[derive(clap::Subcommand, Debug)]
 enum Command {
+    /// Export a .um notebook.
+    Export {
+        #[command(subcommand)]
+        action: ExportAction,
+    },
     /// List files and notes.
     Ls {
         /// Include hidden files.
@@ -307,6 +312,17 @@ enum Command {
 }
 
 #[derive(clap::Subcommand, Debug)]
+enum ExportAction {
+    /// Export a .um notebook as a local HTML site.
+    Html {
+        /// Input .um notebook.
+        file: PathBuf,
+        /// New destination directory (must not already exist).
+        output: PathBuf,
+    },
+}
+
+#[derive(clap::Subcommand, Debug)]
 enum PageAction {
     /// Append a plain page from ProseMirror JSON.
     Add {
@@ -424,6 +440,9 @@ fn main() {
             write_stdout(&bytes);
             std::process::exit(0);
         }
+        Some(Command::Export {
+            action: ExportAction::Html { file, output },
+        }) => commands::export_html::run(file, output, &limits).map(Output::Json),
         Some(Command::Ls {
             path,
             hidden,
@@ -688,6 +707,7 @@ fn normalize_schema_args(
 
     let args: Vec<OsString> = args.into_iter().collect();
     let root_commands = [
+        "export",
         "ls",
         "props",
         "tree",

@@ -5,8 +5,23 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Release installers for macOS, Linux and Windows x64 install the CLI and its
+  renderer together and verify platform archive checksums.
+- `insum export html` creates a site for current `.um` documents with the
+  bundled Node renderer and reports validation and renderer warnings. Legacy
+  page migrations remain a separate renderer-kit task.
+- CI builds a verified Node renderer kit from the latest plugin release and
+  stages it with the CLI, recording its source revision and checksums.
+- Prepared Cargo and npm packaging and a tag-triggered release workflow for
+  five macOS, Linux and Windows targets, with npm archive checksum validation.
+
 ### Fixed
 
+- Bound HTML export asset and renderer response sizes, reject malformed asset
+  registries, and handle non-UTF-8 output paths. Harden release tag handling
+  and support the renderer build driver's npm invocation on Windows.
 - CLI output handles a closed stdout pipe without panicking (exit 141 on Unix,
   the standard write-error exit on Windows); closed stderr pipes also fail
   cleanly, and other stdout write failures remain errors. `--schema` is now
