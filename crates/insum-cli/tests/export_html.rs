@@ -161,3 +161,47 @@ fn rejects_newer_page_before_starting_renderer() {
     assert_eq!(error["error"]["code"], "UNSUPPORTED_VERSION");
     assert!(!output.exists());
 }
+
+#[test]
+fn bounds_renderer_response_before_parsing() {
+    let (tmp, exe) = setup();
+    fs::write(tmp.path().join("renderer/entry.mjs"), "export const NODE_RENDERER_INPUT_CONTRACT='test'; export async function renderNodeExport() { return {data:'x'.repeat(2_000_000)}; }").unwrap();
+    let input = tmp.path().join("input.um");
+    let output = tmp.path().join("site");
+    notebook(&input, 4);
+    let run = Command::new(exe)
+        .env("UM_MAX_TOTAL_BYTES", "8192")
+        .arg("export-html")
+        .arg(input)
+        .arg(&output)
+        .output()
+        .unwrap();
+    let error: Value = serde_json::from_slice(&run.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "LIMIT_EXCEEDED");
+    assert!(!output.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_output_path_is_reported_without_panic() {
+    use std::os::unix::ffi::OsStringExt;
+    let (tmp, exe) = setup();
+    let input = tmp.path().join("input.um");
+    let output = tmp
+        .path()
+        .join(std::ffi::OsString::from_vec(b"site-\xff".to_vec()));
+    notebook(&input, 4);
+    let run = Command::new(exe)
+        .arg("export-html")
+        .arg(input)
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(output.join("index.html").is_file());
+    let _: Value = serde_json::from_slice(&run.stdout).unwrap();
+}

@@ -25,6 +25,18 @@ git -C "$work/source" fetch -q --depth 1 origin "refs/tags/$tag"
 actual=$(git -C "$work/source" rev-parse 'FETCH_HEAD^{commit}')
 [ "$actual" = "$revision" ] || { echo 'Release tag does not match API commit' >&2; exit 1; }
 git -C "$work/source" checkout -q --detach "$actual"
+# Node on Windows cannot directly spawn npm.cmd. Patch only the temporary
+# build driver's process invocation; the renderer sources remain unchanged.
+if [ "${RUNNER_OS:-}" = Windows ]; then
+  node - "$work/source/scripts/build-export-node-kit.mjs" <<'NODE'
+const fs = require('fs');
+const file = process.argv[2];
+const source = fs.readFileSync(file, 'utf8');
+const needle = '    encoding: "utf8",\n  });';
+if (!source.includes(needle)) throw new Error('Unsupported renderer build driver');
+fs.writeFileSync(file, source.replace(needle, '    encoding: "utf8",\n    shell: process.platform === "win32" && command === "npm",\n  });'));
+NODE
+fi
 (cd "$work/source" && npm ci --ignore-scripts && node scripts/build-export-node-kit.mjs)
 set -- "$work"/source/dist/inscriptum-export-node-kit-*.tar.gz
 [ "$#" -eq 1 ] && [ -f "$1" ] || { echo 'Expected one renderer kit archive' >&2; exit 1; }

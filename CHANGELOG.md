@@ -17,6 +17,9 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- Bound HTML export asset and renderer response sizes, reject malformed asset
+  registries, and handle non-UTF-8 output paths. Harden release tag handling
+  and support the renderer build driver's npm invocation on Windows.
 - CLI output handles a closed stdout pipe without panicking (exit 141 on Unix,
   the standard write-error exit on Windows); closed stderr pipes also fail
   cleanly, and other stdout write failures remain errors. `--schema` is now

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path};
 use std::process::{Command, Stdio};
 
@@ -144,21 +144,53 @@ pub fn run(file: &Path, output: &Path, limits: &Limits) -> Result<Value, UmError
     let payload =
         serde_json::to_vec(&input).map_err(|e| UmError::new(ErrorCode::Internal, e.to_string()))?;
     let writer = std::thread::spawn(move || stdin.write_all(&payload));
-    let rendered = child.wait_with_output()?;
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+    let output_limit = limits
+        .max_total_bytes
+        .saturating_mul(3)
+        .saturating_add(1024 * 1024);
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout
+            .take(output_limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes)
+    });
+    let error_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut stderr = stderr;
+        let result = stderr.by_ref().take(65536).read_to_end(&mut bytes);
+        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        result.map(|_| bytes)
+    });
+    let stdout = reader
+        .join()
+        .map_err(|_| UmError::new(ErrorCode::Internal, "renderer output thread failed"))??;
+    if stdout.len() > output_limit {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    let stderr = error_reader
+        .join()
+        .map_err(|_| UmError::new(ErrorCode::Internal, "renderer error thread failed"))??;
     let write_result = writer
         .join()
         .map_err(|_| UmError::new(ErrorCode::Internal, "renderer input thread failed"))?;
-    if !rendered.status.success() {
+    if stdout.len() > output_limit {
+        return Err(UmError::new(
+            ErrorCode::LimitExceeded,
+            "renderer response exceeds size limit",
+        ));
+    }
+    if !status.success() {
         return Err(UmError::new(
             ErrorCode::Internal,
-            format!(
-                "renderer failed: {}",
-                String::from_utf8_lossy(&rendered.stderr)
-            ),
+            format!("renderer failed: {}", String::from_utf8_lossy(&stderr)),
         ));
     }
     write_result?;
-    let rendered: Value = serde_json::from_slice(&rendered.stdout).map_err(|e| {
+    let rendered: Value = serde_json::from_slice(&stdout).map_err(|e| {
         UmError::new(
             ErrorCode::Internal,
             format!("invalid renderer response: {e}"),
@@ -175,6 +207,7 @@ pub fn run(file: &Path, output: &Path, limits: &Limits) -> Result<Value, UmError
         .ok_or_else(|| UmError::new(ErrorCode::Internal, "renderer returned no files"))?;
     fs::create_dir(output)?;
     let result = (|| -> Result<(), UmError> {
+        let mut total = 0usize;
         for entry in files {
             let name = entry["name"].as_str().ok_or_else(|| {
                 UmError::new(ErrorCode::Internal, "renderer returned an unnamed file")
@@ -199,7 +232,10 @@ pub fn run(file: &Path, output: &Path, limits: &Limits) -> Result<Value, UmError
                         format!("invalid renderer file data: {e}"),
                     )
                 })?;
-            if bytes.len() > limits.max_total_bytes {
+            total = total.checked_add(bytes.len()).ok_or_else(|| {
+                UmError::new(ErrorCode::LimitExceeded, "renderer output size overflow")
+            })?;
+            if total > limits.max_total_bytes {
                 return Err(UmError::new(
                     ErrorCode::LimitExceeded,
                     "renderer output exceeds size limit",
@@ -228,7 +264,7 @@ pub fn run(file: &Path, output: &Path, limits: &Limits) -> Result<Value, UmError
     }
     result?;
     Ok(
-        json!({"api_version":1,"output":output,"validation":report,"warnings":rendered["warnings"],"stats":rendered["stats"],"legacy_pages_without_migration":old_pages}),
+        json!({"api_version":1,"output":crate::support::render_path(output),"validation":report,"warnings":rendered["warnings"],"stats":rendered["stats"],"legacy_pages_without_migration":old_pages}),
     )
 }
 

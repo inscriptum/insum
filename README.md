@@ -36,10 +36,13 @@ Release setup and recovery are documented in [docs/releasing.md](docs/releasing.
 Run `insum export-html notebook.um site` to create a new directory containing
 `index.html` and its assets. The destination must not exist. The JSON response
 includes the validation report, its level and warnings, and renderer warnings.
-The bundled schema can perform partial validation; warnings describe checks it
-could not perform. The renderer uses a pinned CDN with integrity checking for
+The bundled schema can perform partial validation; warnings describe detected
+issues and checks it could not perform. The renderer uses a pinned CDN with integrity checking for
 Mermaid and retains readable source as a fallback. Node.js must satisfy the
 version in the renderer kit's `MANIFEST.json`.
+
+In the schema artifact's title-family rule, `noteProperty` is also a `block`,
+so properties are accepted among the trailing blocks as well as before them.
 
 Known newer page schema versions are rejected. Older documents are validated
 and attempted, but migrations are not yet available in the kit; they may fail

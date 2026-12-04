@@ -22,11 +22,12 @@ Rerun a failed workflow on the same tag after resolving the error. Existing
 GitHub release assets must match the rebuilt files; a mismatch fails rather
 than replacing released content. A published npm version is accepted only when
 its registry integrity matches the local package. Cargo versions already in
-crates.io are skipped; verify registry ownership and release provenance before
+crates.io are skipped only when their archive checksum matches; a mismatch fails.
+Verify registry ownership and release provenance before
 retrying. Different, nondeterministic rebuilds may require a new version.
 
 Locally run `cargo test --workspace --all-features`, `cargo package -p
 insum-core --allow-dirty`, `cargo publish -p insum-core --dry-run`, and
-`python3 -m unittest discover -s scripts/tests`. The CLI publish dry-run needs
+`cargo publish -p insum --dry-run`, and `python3 -m unittest discover -s scripts/tests`. The CLI publish dry-run needs
 the matching `insum-core` version to have reached the crates.io index. Inspect
 `cargo package --list` for each crate and the release assets before tagging.

@@ -119,14 +119,18 @@ impl UmContainer {
         &mut self,
         limits: &Limits,
     ) -> Result<Vec<(String, String, Vec<u8>)>, UmError> {
-        let assets = self
-            .manifest
-            .raw
-            .get("assets")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let assets = match self.manifest.raw.get("assets") {
+            None => Vec::new(),
+            Some(Value::Array(assets)) => assets.clone(),
+            Some(_) => {
+                return Err(UmError::new(
+                    ErrorCode::ManifestInvalid,
+                    "assets must be an array",
+                ));
+            }
+        };
         let mut result = Vec::new();
+        let mut total = 0usize;
         for asset in assets {
             let (Some(id), Some(path)) = (
                 asset.get("id").and_then(Value::as_str),
@@ -152,6 +156,11 @@ impl UmContainer {
                     "asset {id:?} exceeds UM_MAX_ENTRY_BYTES"
                 )));
             }
+            if entry.size() > limits.max_total_bytes.saturating_sub(total) as u64 {
+                return Err(limit_exceeded(
+                    "asset total exceeds UM_MAX_TOTAL_BYTES".into(),
+                ));
+            }
             let mut bytes = Vec::new();
             entry
                 .by_ref()
@@ -161,6 +170,14 @@ impl UmContainer {
                 return Err(limit_exceeded(format!(
                     "asset {id:?} exceeds UM_MAX_ENTRY_BYTES"
                 )));
+            }
+            total = total
+                .checked_add(bytes.len())
+                .ok_or_else(|| limit_exceeded("asset total overflow".into()))?;
+            if total > limits.max_total_bytes {
+                return Err(limit_exceeded(
+                    "asset total exceeds UM_MAX_TOTAL_BYTES".into(),
+                ));
             }
             result.push((id.to_owned(), path.to_owned(), bytes));
         }
@@ -895,6 +912,39 @@ mod tests {
     use insum_test_utils::{FixtureNote, ulid_seq, write_legacy_note, write_um};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn export_assets_rejects_malformed_registry_and_bounds_repeated_entries() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("assets.um");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"format":"um","version":1,"type":"notepad","notes":[]}"#)
+            .unwrap();
+        zip.start_file("assets/a.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&[42; 1024]).unwrap();
+        zip.finish().unwrap();
+        let mut limits = Limits::defaults();
+        limits.max_total_bytes = 2048;
+        let mut container = UmContainer::open(&path, &limits).unwrap();
+        container.manifest.raw["assets"] = serde_json::json!({"bad":true});
+        assert_eq!(
+            container.read_export_assets(&limits).unwrap_err().code,
+            ErrorCode::ManifestInvalid
+        );
+        container.manifest.raw["assets"] = serde_json::json!([
+            {"id":"one","path":"assets/a.png"},
+            {"id":"two","path":"assets/a.png"},
+            {"id":"three","path":"assets/a.png"}
+        ]);
+        assert_eq!(
+            container.read_export_assets(&limits).unwrap_err().code,
+            ErrorCode::LimitExceeded
+        );
+    }
 
     /// Wall-clock ticks repeat on this platform granularity — tests running
     /// in parallel need a collision-free scratch directory name.

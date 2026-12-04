@@ -4,7 +4,7 @@ version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
 for crate in insum-core insum; do
-  status=$(curl --silent --show-error --output "$response" --write-out '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")
+  status=$(curl --silent --show-error --user-agent 'insum-release (https://github.com/inscriptum/insum)' --output "$response" --write-out '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")
   case "$status" in
     200)
       cargo package --locked -p "$crate"
