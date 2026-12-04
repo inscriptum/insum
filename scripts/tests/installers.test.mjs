@@ -217,7 +217,11 @@ if (!isWindows) {
     });
 
     function runInstaller(extraEnv = {}) {
-      return spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', wrapper], { env: { ...env, ...extraEnv }, encoding: 'utf8' });
+      const windowsPowerShellEnv = { ...env, ...extraEnv };
+      // CI invokes Node from PowerShell 7. Its module path can hide the
+      // built-in Windows PowerShell modules from the child process.
+      delete windowsPowerShellEnv.PSModulePath;
+      return spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', wrapper], { env: windowsPowerShellEnv, encoding: 'utf8' });
     }
 
     it('installs and updates while preserving other files', () => {
