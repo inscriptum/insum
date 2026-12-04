@@ -545,11 +545,7 @@ mod tests {
             let path = dir.path().join("journal.um");
             let schema = dir.path().join("schema.json");
             let doc = plain_doc(&[paragraph(&[text("New page")])]);
-            fs::write(
-                &schema,
-                include_bytes!("../../../schema/inscriptum-schema.json"),
-            )
-            .unwrap();
+            fs::write(&schema, include_bytes!("../schema/inscriptum-schema.json")).unwrap();
             let fixture = Self {
                 dir,
                 path,

@@ -5,6 +5,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Prepared Cargo and npm packaging and a tag-triggered release workflow for
+  five macOS, Linux and Windows targets, with npm archive checksum validation.
+
 ### Fixed
 
 - CLI output handles a closed stdout pipe without panicking (exit 141 on Unix,
