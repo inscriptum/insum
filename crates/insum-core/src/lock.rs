@@ -930,7 +930,13 @@ mod tests {
         assert!(path.exists());
         // aged foreign file: removed without interpretation
         write_aged_sidecar(&path, future);
-        let lock_guard = FileLock::acquire(&target, "apply", &fast_config()).unwrap();
+        // Recovery needs time to remove the old sidecar and retry, even on a
+        // busy CI runner. The short timeout above only tests a blocked lock.
+        let recovery_config = LockConfig {
+            timeout: Duration::from_secs(5),
+            ..fast_config()
+        };
+        let lock_guard = FileLock::acquire(&target, "apply", &recovery_config).unwrap();
         lock_guard.release().unwrap();
         assert!(!path.exists());
     }
