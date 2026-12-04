@@ -64,6 +64,17 @@ class ShellInstallerTest(unittest.TestCase):
         self.assertIn('SHA-256 mismatch', result.stderr)
         self.assertEqual((self.install / 'insum').read_text(), 'previous')
 
+    def test_failed_backup_keeps_old_binary_and_removes_temporary_files(self):
+        self.install.mkdir()
+        (self.install / 'insum').write_text('previous')
+        mv = self.bin / 'mv'
+        mv.write_text('#!/bin/sh\nexit 1\n')
+        mv.chmod(0o755)
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.install / 'insum').read_text(), 'previous')
+        self.assertEqual(list(self.install.glob('.insum-install.*')), [])
+
     @unittest.skipUnless(os.environ.get('INSUM_INSTALLER_SMOKE'), 'requires built CLI and renderer')
     def test_installs_real_binary_and_renderer(self):
         staged = self.root / self.archive.name.removesuffix('.tar.xz')

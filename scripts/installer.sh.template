@@ -22,8 +22,8 @@ cleanup() {
   if [ "$restore" = 1 ]; then
     [ "$installed_binary" = 0 ] || rm -rf "$install_dir/insum"
     [ "$installed_renderer" = 0 ] || rm -rf "$install_dir/renderer"
-    if [ "$moved_binary" = 1 ]; then mv "$work/old-insum" "$install_dir/insum" || return; fi
-    if [ "$moved_renderer" = 1 ]; then mv "$work/old-renderer" "$install_dir/renderer" || return; fi
+    if [ "$moved_binary" = 1 ] && { [ -e "$work/old-insum" ] || [ -L "$work/old-insum" ]; }; then mv "$work/old-insum" "$install_dir/insum" || return; fi
+    if [ "$moved_renderer" = 1 ] && { [ -e "$work/old-renderer" ] || [ -L "$work/old-renderer" ]; }; then mv "$work/old-renderer" "$install_dir/renderer" || return; fi
   fi
   rm -rf "$work"
 }
@@ -40,11 +40,11 @@ root="$work/unpack/${archive%.tar.xz}"
 [ -f "$root/insum" ] && [ -f "$root/renderer/entry.mjs" ] && [ -f "$root/renderer/MANIFEST.json" ] || { echo 'Invalid archive layout.' >&2; exit 1; }
 # Keep backups in the same filesystem and restore them on a failed update.
 restore=1
-if [ -e "$install_dir/insum" ]; then
+if [ -e "$install_dir/insum" ] || [ -L "$install_dir/insum" ]; then
   moved_binary=1
   mv "$install_dir/insum" "$work/old-insum"
 fi
-if [ -e "$install_dir/renderer" ]; then
+if [ -e "$install_dir/renderer" ] || [ -L "$install_dir/renderer" ]; then
   moved_renderer=1
   mv "$install_dir/renderer" "$work/old-renderer"
 fi
