@@ -13,6 +13,7 @@ pub mod canon;
 pub mod commit;
 pub mod container;
 pub mod error;
+pub mod export_versions;
 pub mod history;
 pub mod limits;
 pub mod lock;
