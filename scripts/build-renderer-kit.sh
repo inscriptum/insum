@@ -28,6 +28,8 @@ git -C "$work/source" -c core.autocrlf=false checkout -q --detach "$actual"
 # Node on Windows cannot directly spawn npm.cmd. Patch only the temporary
 # build driver's process invocation; the renderer sources remain unchanged.
 if [ "${RUNNER_OS:-}" = Windows ]; then
+  # Git for Windows supplies GNU tar, which otherwise treats C: as a remote host.
+  export TAR_OPTIONS="${TAR_OPTIONS:+$TAR_OPTIONS }--force-local"
   node - "$work/source/scripts/build-export-node-kit.mjs" <<'NODE'
 const fs = require('fs');
 const file = process.argv[2];
