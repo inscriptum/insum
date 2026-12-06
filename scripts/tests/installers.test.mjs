@@ -137,6 +137,15 @@ if (!isWindows) {
       assert.equal(existsSync(path.join(install, 'renderer/old')), false);
     });
 
+    it('rejects a colon in the install directory before replacing files', () => {
+      const invalid = path.join(temp, 'invalid:install');
+      mkdirSync(invalid, { recursive: true });
+      writeFileSync(path.join(invalid, 'insum'), 'previous');
+      const result = spawnSync('sh', [path.join(dist, 'insum-installer.sh')], { env: { ...env, INSUM_INSTALL_DIR: invalid }, encoding: 'utf8' });
+      assert.notEqual(result.status, 0); assert.match(result.stderr, /unsupported/);
+      assert.equal(readFileSync(path.join(invalid, 'insum'), 'utf8'), 'previous');
+    });
+
     it('leaves an existing installation untouched on checksum mismatch', () => {
       mkdirSync(install, { recursive: true });
       writeFileSync(path.join(install, 'insum'), 'previous');
@@ -269,6 +278,16 @@ if (!isWindows) {
       assert.notEqual(result.status, 0);
       assert.match(`${result.stderr}\n${result.stdout}`, /SHA-256 mismatch/);
       assert.equal(readFileSync(path.join(install, 'insum.exe'), 'utf8'), 'previous');
+    });
+
+    it('prints a usable PowerShell command for a path with an apostrophe', () => {
+      const quoted = path.join(temp, "user's install");
+      const result = runInstaller({ INSUM_INSTALL_DIR: quoted });
+      assert.equal(result.status, 0, result.stderr);
+      const command = result.stdout.split(/\r?\n/).find(line => line.includes('For this session run:')).split('For this session run: ')[1];
+      const verify = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$env:Path = ''; ${command}; [Console]::Write($env:Path)`], { encoding: 'utf8' });
+      assert.equal(verify.status, 0, verify.stderr);
+      assert.equal(verify.stdout, `;${quoted}`);
     });
 
     it('accepts x86 PowerShell on x64 Windows', () => {

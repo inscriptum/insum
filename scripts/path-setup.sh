@@ -1,8 +1,10 @@
 # Sourced by installers; $install_dir is an absolute path.
 setup_insum_path() {
-  case "$install_dir" in *'
+  case "$install_dir" in *:*|*'
 '*) echo 'Installation path contains unsupported characters for shell configuration.' >&2; return 1;; esac
-  case "${SHELL##*/}" in
+  shell=${SHELL:-}
+  shell=${shell##*/}
+  case "$shell" in
     zsh) config=${ZDOTDIR:-"$HOME"}/.zshenv ;;
     bash) config=$HOME/.bashrc ;;
     fish) config=${XDG_CONFIG_HOME:-"$HOME/.config"}/fish/config.fish ;;
@@ -10,7 +12,7 @@ setup_insum_path() {
   esac
   mkdir -p "$(dirname "$config")"
   touch "$config"
-  if [ "${SHELL##*/}" = fish ]; then
+  if [ "$shell" = fish ]; then
     escaped=$(printf '%s' "$install_dir" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
     line="fish_add_path -- '$escaped'"
   else
@@ -18,8 +20,11 @@ setup_insum_path() {
     line="case \":\$PATH:\" in *:'$escaped':*) ;; *) export PATH='$escaped':\"\$PATH\" ;; esac"
   fi
   if ! grep -Fqx -- "$line" "$config"; then printf '\n%s\n' "$line" >> "$config"; fi
-  if [ "${SHELL##*/}" = bash ]; then
-    config=$HOME/.bash_profile
+  if [ "$shell" = bash ]; then
+    if [ -e "$HOME/.bash_profile" ]; then config=$HOME/.bash_profile
+    elif [ -e "$HOME/.bash_login" ]; then config=$HOME/.bash_login
+    elif [ -e "$HOME/.profile" ]; then config=$HOME/.profile
+    else config=$HOME/.bash_profile; fi
     touch "$config"
     if ! grep -Fqx -- "$line" "$config"; then printf '\n%s\n' "$line" >> "$config"; fi
   fi

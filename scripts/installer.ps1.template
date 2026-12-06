@@ -138,4 +138,5 @@ $entries = @($userPath -split ';' | Where-Object { $_ })
 if (-not ($entries | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -ieq $installDir.TrimEnd('\') })) {
     [Environment]::SetEnvironmentVariable('Path', (($entries + $installDir) -join ';'), 'User')
 }
-Write-Host "PATH updated for new terminals. For this session run: `$env:Path += ';$installDir'"
+$escapedInstallDir = $installDir.Replace("'", "''")
+Write-Host "PATH updated for new terminals. For this session run: `$env:Path += ';$escapedInstallDir'"

@@ -141,6 +141,6 @@ branch under Apache-2.0.
 
 ### Local development install
 
-Run `make install` to build the current CLI in release mode and install it with the latest verified renderer. Requires Rust, Node.js, npm, Git, GitHub CLI (`gh`), tar and make; renderer preparation needs network access. Set `INSUM_INSTALL_DIR` to choose the installation directory (default `~/.insum/bin`). The installer updates your shell configuration for new sessions; follow its instruction for the current terminal.
+Run `make install` to build the current CLI in release mode and install it with the latest verified renderer. Requires Rust, Node.js, npm, Git, GitHub CLI (`gh`), tar and make; renderer preparation needs network access. Set `INSUM_INSTALL_DIR` to choose the installation directory (default `~/.insum/bin`). For bash, zsh and fish, the installer updates your shell configuration for new sessions; follow its instruction for the current terminal. For other shells, add the directory to `PATH` as instructed.
 
 Use `make release` (or `make release VERSION=minor` / `VERSION=major`) to prepare a local release; see [releasing](docs/releasing.md).

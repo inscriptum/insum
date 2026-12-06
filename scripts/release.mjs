@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const run = (cmd, args, options = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })?.trim() ?? ''; 
+const run = (cmd, args, options = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })?.trim() ?? '';
 export function nextVersion(current, kind) {
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(current)) throw Error('Invalid current version');
   let [major, minor, patch] = current.split('.').map(Number);
@@ -41,7 +41,7 @@ export function main(kind) {
   if (changed.some(entry => entry.slice(0, 2) !== ' M' || !releaseFiles.includes(entry.slice(3)))) throw Error('Unexpected working tree changes during release checks');
   run('git', ['add', ...releaseFiles]);
   run('git', ['commit', '-m', `Release ${version}`], { stdio: 'inherit' });
-  run('git', ['tag', version]);
+  run('git', ['tag', '-a', version, '-m', `Release ${version}`]);
   console.log(`Release ${version} prepared. Publish with: git push origin HEAD --follow-tags`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

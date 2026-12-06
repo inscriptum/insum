@@ -4,6 +4,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 install_dir=${INSUM_INSTALL_DIR:-"$HOME/.insum/bin"}
 mkdir -p "$install_dir"
 install_dir=$(cd "$install_dir" && pwd)
+case "$install_dir" in *:*|*'
+'*) echo 'Installation path contains unsupported characters for PATH.' >&2; exit 1;; esac
 work=$(mktemp -d "$install_dir/.insum-install.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cargo build --release -p insum
@@ -23,8 +25,8 @@ cleanup() {
 trap cleanup EXIT
 [ ! -e "$install_dir/insum" ] || mv "$install_dir/insum" "$work/old-insum"
 [ ! -e "$install_dir/renderer" ] || mv "$install_dir/renderer" "$work/old-renderer"
-mv "$work/insum" "$install_dir/insum"; touch "$work/installed-insum"
-mv "$work/renderer" "$install_dir/renderer"; touch "$work/installed-renderer"
+touch "$work/installed-insum"; mv "$work/insum" "$install_dir/insum"
+touch "$work/installed-renderer"; mv "$work/renderer" "$install_dir/renderer"
 restore=0
 . "$root/scripts/path-setup.sh"
 setup_insum_path

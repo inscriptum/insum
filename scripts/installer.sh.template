@@ -12,6 +12,8 @@ command -v curl >/dev/null || { echo 'curl is required.' >&2; exit 1; }
 install_dir=${INSUM_INSTALL_DIR:-"$HOME/.insum/bin"}
 mkdir -p "$install_dir"
 install_dir=$(cd "$install_dir" && pwd)
+case "$install_dir" in *:*|*'
+'*) echo 'Installation path contains unsupported characters for PATH.' >&2; exit 1;; esac
 work=$(mktemp -d "$install_dir/.insum-install.XXXXXXXX")
 restore=0
 moved_binary=0
