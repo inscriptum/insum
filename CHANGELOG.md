@@ -7,6 +7,7 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Added
 
+- Include shell and PowerShell installation commands in release notes.
 - Local installation with renderer and automated release preparation.
 - Automatic user PATH configuration for platform installers.
 

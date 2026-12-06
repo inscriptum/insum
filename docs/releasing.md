@@ -9,8 +9,9 @@ git push origin HEAD --follow-tags
 ```
 
 The workflow builds platform archives and installers, creates a GitHub Release,
-and publishes the packages. Check the workflow result before announcing the
-release.
+and publishes the packages. It adds commands for the custom shell and PowerShell
+installers to the cargo-dist release notes after the installers are uploaded.
+Check the workflow result before announcing the release.
 
 If publication fails, fix the cause and rerun the workflow for the same tag.
 Existing artifacts and registry packages must match the rebuilt content; if a
