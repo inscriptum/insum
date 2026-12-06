@@ -2,8 +2,11 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 install_dir=${INSUM_INSTALL_DIR:-"$HOME/.insum/bin"}
+case "$install_dir" in *:*|*'
+'*) echo 'Installation path contains unsupported characters for PATH.' >&2; exit 1;; esac
 mkdir -p "$install_dir"
-install_dir=$(cd "$install_dir" && pwd)
+install_dir=$(cd "$install_dir" && printf '%s.' "$PWD")
+install_dir=${install_dir%.}
 case "$install_dir" in *:*|*'
 '*) echo 'Installation path contains unsupported characters for PATH.' >&2; exit 1;; esac
 work=$(mktemp -d "$install_dir/.insum-install.XXXXXXXX")

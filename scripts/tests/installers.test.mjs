@@ -146,6 +146,16 @@ if (!isWindows) {
       assert.equal(readFileSync(path.join(invalid, 'insum'), 'utf8'), 'previous');
     });
 
+    it('rejects a trailing newline without installing into a sibling directory', () => {
+      const invalid = `${path.join(temp, 'newline')}\n`;
+      const sibling = invalid.trimEnd();
+      mkdirSync(sibling); writeFileSync(path.join(sibling, 'insum'), 'previous');
+      const result = spawnSync('sh', [path.join(dist, 'insum-installer.sh')], { env: { ...env, INSUM_INSTALL_DIR: invalid }, encoding: 'utf8' });
+      assert.notEqual(result.status, 0); assert.match(result.stderr, /unsupported/);
+      assert.equal(existsSync(invalid), false);
+      assert.equal(readFileSync(path.join(sibling, 'insum'), 'utf8'), 'previous');
+    });
+
     it('leaves an existing installation untouched on checksum mismatch', () => {
       mkdirSync(install, { recursive: true });
       writeFileSync(path.join(install, 'insum'), 'previous');
@@ -287,7 +297,8 @@ if (!isWindows) {
       const command = result.stdout.split(/\r?\n/).find(line => line.includes('For this session run:')).split('For this session run: ')[1];
       const verify = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$env:Path = ''; ${command}; [Console]::Write($env:Path)`], { encoding: 'utf8' });
       assert.equal(verify.status, 0, verify.stderr);
-      assert.equal(verify.stdout, `;${quoted}`);
+      assert.ok(verify.stdout.startsWith(';'));
+      assert.equal(realpathSync.native(verify.stdout.slice(1)).toLowerCase(), realpathSync.native(quoted).toLowerCase());
     });
 
     it('accepts x86 PowerShell on x64 Windows', () => {

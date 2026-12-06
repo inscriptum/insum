@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -21,5 +21,15 @@ test('local install restores both old components when a marker cannot be created
     assert.notEqual(result.status, 0);
     assert.equal(readFileSync(join(root, 'install/insum'), 'utf8'), 'old binary');
     assert.equal(readFileSync(join(root, 'install/renderer/old'), 'utf8'), 'old renderer');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('local install rejects a trailing newline before creating a directory', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'insum-local-path-'));
+  try {
+    const dir = `${join(root, 'install')}\n`;
+    const result = spawnSync('bash', [resolve('scripts/install-local.sh')], { env: { ...process.env, INSUM_INSTALL_DIR: dir }, encoding: 'utf8' });
+    assert.notEqual(result.status, 0); assert.match(result.stderr, /unsupported/);
+    assert.equal(existsSync(dir), false); assert.equal(existsSync(dir.trimEnd()), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
