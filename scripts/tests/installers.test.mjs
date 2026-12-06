@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -254,7 +254,11 @@ if (!isWindows) {
       assert.equal(existsSync(path.join(install, 'renderer/old')), false);
       const entries = readFileSync(env.TEST_PATH, 'utf8').split(';').map(entry => entry.trim());
       assert.equal(entries[0], 'C:\\existing');
-      assert.equal(entries.filter(entry => path.resolve(entry).toLowerCase() === path.resolve(install).toLowerCase()).length, 1, `PATH entries ${JSON.stringify(entries)}, expected ${JSON.stringify(install)}`);
+      const expectedDir = realpathSync.native(install).toLowerCase();
+      const matchingEntries = entries.filter(entry => {
+        try { return realpathSync.native(entry).toLowerCase() === expectedDir; } catch { return false; }
+      });
+      assert.equal(matchingEntries.length, 1, `PATH entries ${JSON.stringify(entries)}, expected ${JSON.stringify(install)}`);
     });
 
     it('rejects a bad checksum and preserves the existing binary', () => {
