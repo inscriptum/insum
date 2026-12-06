@@ -5,6 +5,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- Avoid duplicate branch and pull request CI runs.
+
 ### Added
 
 - Include shell and PowerShell installation commands in release notes.

@@ -206,11 +206,13 @@ if (!isWindows) {
         const source = readFileSync(path.join(dist, 'insum-installer.ps1'), 'utf8')
           .replace("[Environment]::GetEnvironmentVariable('Path', 'User')", 'Get-TestPath')
           .replace("[Environment]::SetEnvironmentVariable('Path', (($entries + $installDir) -join ';'), 'User')", "Set-TestPath (($entries + $installDir) -join ';')");
+        assert.ok(!source.includes("[Environment]::GetEnvironmentVariable('Path', 'User')"));
+        assert.ok(!source.includes("[Environment]::SetEnvironmentVariable('Path',"));
         writeFileSync(mockInstaller, source);
       };
       env.TEST_PATH = path.join(temp, 'user-path');
       env.TEST_INSTALLER = mockInstaller;
-      writeFileSync(wrapper, 'function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item -LiteralPath $env:TEST_ARCHIVE -Destination $OutFile }\nfunction Get-TestPath { Get-Content -LiteralPath $env:TEST_PATH -Raw }\nfunction Set-TestPath($value) { Set-Content -LiteralPath $env:TEST_PATH -Value $value -NoNewline }\n& $env:TEST_INSTALLER\n');
+      writeFileSync(wrapper, 'function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item -LiteralPath $env:TEST_ARCHIVE -Destination $OutFile }\nfunction Get-TestPath { [IO.File]::ReadAllText($env:TEST_PATH) }\nfunction Set-TestPath($value) { [IO.File]::WriteAllText($env:TEST_PATH, $value, (New-Object System.Text.UTF8Encoding $false)) }\n& $env:TEST_INSTALLER\n');
       env._prepare = isolatedInstaller;
 
     });
@@ -250,9 +252,9 @@ if (!isWindows) {
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(path.join(install, 'unrelated'), 'utf8'), 'keep');
       assert.equal(existsSync(path.join(install, 'renderer/old')), false);
-      const entries = readFileSync(env.TEST_PATH, 'utf8').split(';');
+      const entries = readFileSync(env.TEST_PATH, 'utf8').split(';').map(entry => entry.trim());
       assert.equal(entries[0], 'C:\\existing');
-      assert.equal(entries.filter(entry => entry.toLowerCase() === install.toLowerCase()).length, 1);
+      assert.equal(entries.filter(entry => path.resolve(entry).toLowerCase() === path.resolve(install).toLowerCase()).length, 1, `PATH entries ${JSON.stringify(entries)}, expected ${JSON.stringify(install)}`);
     });
 
     it('rejects a bad checksum and preserves the existing binary', () => {
