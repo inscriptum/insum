@@ -27,6 +27,7 @@ export function generate(directory, baseUrl) {
   }
   for (const suffix of ['sh', 'ps1']) {
     let content = readFileSync(join(root, `installer.${suffix}.template`), 'utf8');
+    if (suffix === 'sh') content = content.replace('@PATH_SETUP@', readFileSync(join(root, 'path-setup.sh'), 'utf8'));
     for (const [key, value] of Object.entries(substitutions)) content = content.replaceAll(`@${key}@`, value);
     if (/@[A-Z_]+@/.test(content)) throw new Error('unexpanded installer placeholder');
     writeFileSync(join(directory, `insum-installer.${suffix}`), content);

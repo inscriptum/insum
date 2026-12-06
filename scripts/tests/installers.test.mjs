@@ -107,7 +107,7 @@ if (!isWindows) {
       const bin = path.join(temp, 'bin');
       mkdirSync(bin);
       makeCurlShim(bin);
-      env = { ...process.env, INSUM_INSTALL_DIR: install, TEST_ARCHIVE: archive, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+      env = { ...process.env, HOME: temp, ZDOTDIR: temp, XDG_CONFIG_HOME: path.join(temp, '.config'), SHELL: '/bin/bash', INSUM_INSTALL_DIR: install, TEST_ARCHIVE: archive, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
     });
 
     after(() => temp && rmSync(temp, { recursive: true, force: true }));
@@ -201,13 +201,25 @@ if (!isWindows) {
       install = path.join(temp, 'install dir');
       env = { ...process.env, INSUM_INSTALL_DIR: install, TEST_ARCHIVE: archive, TEST_INSTALLER: path.join(dist, 'insum-installer.ps1') };
       wrapper = path.join(temp, 'wrapper.ps1');
-      writeFileSync(wrapper, 'function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item -LiteralPath $env:TEST_ARCHIVE -Destination $OutFile }\n& $env:TEST_INSTALLER\n');
+      const mockInstaller = path.join(temp, 'mock-installer.ps1');
+      const isolatedInstaller = () => {
+        const source = readFileSync(path.join(dist, 'insum-installer.ps1'), 'utf8')
+          .replace("[Environment]::GetEnvironmentVariable('Path', 'User')", 'Get-TestPath')
+          .replace("[Environment]::SetEnvironmentVariable('Path', (($entries + $installDir) -join ';'), 'User')", "Set-TestPath (($entries + $installDir) -join ';')");
+        writeFileSync(mockInstaller, source);
+      };
+      env.TEST_PATH = path.join(temp, 'user-path');
+      env.TEST_INSTALLER = mockInstaller;
+      writeFileSync(wrapper, 'function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item -LiteralPath $env:TEST_ARCHIVE -Destination $OutFile }\nfunction Get-TestPath { Get-Content -LiteralPath $env:TEST_PATH -Raw }\nfunction Set-TestPath($value) { Set-Content -LiteralPath $env:TEST_PATH -Value $value -NoNewline }\n& $env:TEST_INSTALLER\n');
+      env._prepare = isolatedInstaller;
+
     });
 
     after(() => temp && rmSync(temp, { recursive: true, force: true }));
 
     beforeEach(() => {
       rmSync(install, { recursive: true, force: true });
+      writeFileSync(env.TEST_PATH, 'C:\\existing');
       writeArchive(archive, 'insum-x86_64-pc-windows-msvc', {
         'insum.exe': 'binary',
         'renderer/entry.mjs': 'export const ready = true;',
@@ -217,7 +229,9 @@ if (!isWindows) {
     });
 
     function runInstaller(extraEnv = {}) {
+      env._prepare();
       const windowsPowerShellEnv = { ...env, ...extraEnv };
+      delete windowsPowerShellEnv._prepare;
       // CI invokes Node from PowerShell 7. Its module path can hide the
       // built-in Windows PowerShell modules from the child process.
       delete windowsPowerShellEnv.PSModulePath;
@@ -236,6 +250,9 @@ if (!isWindows) {
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(path.join(install, 'unrelated'), 'utf8'), 'keep');
       assert.equal(existsSync(path.join(install, 'renderer/old')), false);
+      const entries = readFileSync(env.TEST_PATH, 'utf8').split(';');
+      assert.equal(entries[0], 'C:\\existing');
+      assert.equal(entries.filter(entry => entry.toLowerCase() === install.toLowerCase()).length, 1);
     });
 
     it('rejects a bad checksum and preserves the existing binary', () => {

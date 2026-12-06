@@ -133,4 +133,9 @@ if ($null -eq $nodeCommand) {
 }
 
 Write-Host "Installed insum to $installDir"
-Write-Host "Add this directory to your PATH to run insum from any PowerShell window: $installDir"
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$entries = @($userPath -split ';' | Where-Object { $_ })
+if (-not ($entries | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -ieq $installDir.TrimEnd('\') })) {
+    [Environment]::SetEnvironmentVariable('Path', (($entries + $installDir) -join ';'), 'User')
+}
+Write-Host "PATH updated for new terminals. For this session run: `$env:Path += ';$installDir'"

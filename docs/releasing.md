@@ -1,12 +1,11 @@
 # Releasing
 
-Update the workspace version, dependency version, lockfile and changelog.
-Run the checks and merge the approved changes into the release branch. Push a
-matching version tag to start the release workflow:
+Start from a clean working tree with unreleased changelog entries. Install Rust (including rustfmt and clippy), Node.js and Git. Run `make release` for a patch release, or `make release VERSION=minor` / `VERSION=major`. This updates workspace and dependency versions, Cargo.lock and the changelog, runs checks, and creates a local commit and version tag. A failed check leaves changes for inspection; no push or publication occurs.
+
+Review the result, then explicitly push it:
 
 ```sh
-git tag 0.1.0
-git push origin 0.1.0
+git push origin HEAD --follow-tags
 ```
 
 The workflow builds platform archives and installers, creates a GitHub Release,

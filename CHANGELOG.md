@@ -5,6 +5,11 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Local installation with renderer and automated release preparation.
+- Automatic user PATH configuration for platform installers.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

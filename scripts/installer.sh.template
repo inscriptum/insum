@@ -55,7 +55,8 @@ mv "$root/renderer" "$install_dir/renderer"
 chmod +x "$install_dir/insum"
 restore=0
 printf 'Installed insum and renderer in %s\n' "$install_dir"
-case ":$PATH:" in *":$install_dir:"*) ;; *) printf 'Add this directory to PATH: %s\n' "$install_dir" ;; esac
+@PATH_SETUP@
+setup_insum_path
 if ! command -v node >/dev/null 2>&1; then
   echo 'Warning: Node.js is required for HTML export; see renderer/MANIFEST.json for supported versions.' >&2
 elif ! node --input-type=module -e 'import(process.argv[1]).catch(() => process.exit(1))' "$install_dir/renderer/entry.mjs" >/dev/null 2>&1; then
