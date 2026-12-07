@@ -138,3 +138,9 @@ Dual-licensed under `MIT OR Apache-2.0` — see [LICENSE-MIT](LICENSE-MIT) and
 The previous contents of this repository (a lerna monorepo of UI components and
 configs) are archived, with full history, in the [`archive/ui-configs`](https://github.com/inscriptum/insum/tree/archive/ui-configs)
 branch under Apache-2.0.
+
+### Local development install
+
+Run `make install` to build the current CLI in release mode and install it with the latest verified renderer. Requires Rust, Node.js, npm, Git, GitHub CLI (`gh`), tar and make; renderer preparation needs network access. Set `INSUM_INSTALL_DIR` to choose the installation directory (default `~/.insum/bin`). For bash, zsh and fish, the installer updates your shell configuration for new sessions; follow its instruction for the current terminal. For other shells, add the directory to `PATH` as instructed.
+
+Use `make release` (or `make release VERSION=minor` / `VERSION=major`) to prepare a local release; see [releasing](docs/releasing.md).

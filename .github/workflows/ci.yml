@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, "task/**", "iteration/**"]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -41,7 +41,7 @@ jobs:
       - name: Test release installers
         env:
           INSUM_INSTALLER_SMOKE: '1'
-        run: node --test scripts/tests/installers.test.mjs
+        run: node --test scripts/tests/installers.test.mjs scripts/tests/release-notes.test.mjs
       - name: Stage binary
         shell: bash
         run: |
