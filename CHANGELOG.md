@@ -7,7 +7,7 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
-- Rows created by `upsert_table_row` inherit explicit column widths from the first row.
+- Cells created by `upsert_table_row` no longer receive a default column width.
 
 ## [0.1.0] - 2026-12-05
 

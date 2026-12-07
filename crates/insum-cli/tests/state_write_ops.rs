@@ -1925,7 +1925,7 @@ unsafe extern "C" {
 }
 
 #[test]
-fn upsert_new_cells_inherit_header_widths() {
+fn upsert_new_cells_do_not_set_widths() {
     let fixture = Fixture::new();
     fixture.apply(
         &fixture.note1(),
@@ -1941,18 +1941,16 @@ fn upsert_new_cells_inherit_header_widths() {
         ]),
     );
     let doc = fixture.payload(&fixture.note1());
-    assert_eq!(
-        doc["content"][4]["content"][1]["content"][0]["attrs"]["colwidth"],
-        json!([159])
-    );
-    assert_eq!(
-        doc["content"][4]["content"][1]["content"][1]["attrs"]["colwidth"],
-        json!([216])
-    );
+    for cell in doc["content"][4]["content"][1]["content"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(cell["attrs"].get("colwidth").is_none());
+    }
 }
 
 #[test]
-fn upsert_padded_cells_inherit_width_and_absent_width_stays_absent() {
+fn upsert_padded_cells_do_not_set_widths() {
     let fixture = Fixture::new();
     fixture.apply(&fixture.note1(), json!([
         {"op":"set_attrs", "id":"hdr0000002", "set":{"colwidth":[216]}},
@@ -1965,6 +1963,6 @@ fn upsert_padded_cells_inherit_width_and_absent_width_stays_absent() {
     let doc = fixture.payload(&fixture.note1());
     let rows = doc["content"][4]["content"].as_array().unwrap();
     assert!(rows[1]["content"][0]["attrs"].get("colwidth").is_none());
-    assert_eq!(rows[1]["content"][1]["attrs"]["colwidth"], json!([216]));
-    assert_eq!(rows[4]["content"][1]["attrs"]["colwidth"], json!([216]));
+    assert!(rows[1]["content"][1]["attrs"].get("colwidth").is_none());
+    assert!(rows[4]["content"][1]["attrs"].get("colwidth").is_none());
 }

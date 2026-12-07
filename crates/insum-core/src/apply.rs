@@ -1671,20 +1671,6 @@ impl<'a> Engine<'a> {
                 "table {table_id:?} has no rows; there is no header row to define the columns"
             )));
         }
-        // The first row defines column widths; omit absent or invalid widths.
-        let column_widths: Vec<Option<Value>> = entry.rows[0]
-            .cells
-            .iter()
-            .map(|cell| {
-                pointer_path(&cell.pointer)
-                    .and_then(|path| node_at(doc, &path).pointer("/attrs/colwidth").cloned())
-                    .filter(|width| {
-                        width
-                            .as_array()
-                            .is_some_and(|a| a.len() == 1 && a[0].as_u64().is_some_and(|n| n > 0))
-                    })
-            })
-            .collect();
         // the maps key columns by NAME: the header names must be unique for
         // the address to be unambiguous (the same strict rule as
         // `table get --where`)
@@ -1841,9 +1827,7 @@ impl<'a> Engine<'a> {
                         doc,
                         &row_path,
                         base..base,
-                        (existing_cells..width).map(|index| {
-                            new_table_cell("", column_widths.get(index).and_then(Option::as_ref))
-                        }),
+                        (existing_cells..width).map(|_| new_table_cell("")),
                     );
                     row_children_changed = true;
                     Some(base)
@@ -1890,10 +1874,7 @@ impl<'a> Engine<'a> {
                         .position(|&index| index == column_index)
                         .map(|position| row[position].1.clone())
                         .unwrap_or_default();
-                    cells.push(new_table_cell(
-                        &text,
-                        column_widths.get(column_index).and_then(Option::as_ref),
-                    ));
+                    cells.push(new_table_cell(&text));
                 }
                 let new_row = json!({
                     "type": "tableRow",
@@ -1994,11 +1975,10 @@ fn value_inline_content(value: &str) -> Vec<Value> {
 }
 
 /// A fresh data cell (`tableCell`) with one paragraph carrying `text`.
-fn new_table_cell(text: &str, width: Option<&Value>) -> Value {
-    let attrs = width.map_or_else(|| json!({}), |width| json!({ "colwidth": width }));
+fn new_table_cell(text: &str) -> Value {
     json!({
         "type": "tableCell",
-        "attrs": attrs,
+        "attrs": {},
         "content": [{
             "type": "paragraph",
             "attrs": {},
