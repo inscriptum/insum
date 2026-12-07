@@ -5,10 +5,6 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
-### Fixed
-
-- Cells created by `upsert_table_row` no longer receive a default column width.
-
 ## [0.1.0] - 2026-12-05
 
 ### Added
