@@ -1923,3 +1923,46 @@ fn hostname() -> String {
 unsafe extern "C" {
     fn gethostname(name: *mut u8, size: usize) -> i32;
 }
+
+#[test]
+fn upsert_new_cells_do_not_set_widths() {
+    let fixture = Fixture::new();
+    fixture.apply(
+        &fixture.note1(),
+        json!([
+            {"op":"set_attrs", "id":"hdr0000001", "set":{"colwidth":[159]}},
+            {"op":"set_attrs", "id":"hdr0000002", "set":{"colwidth":[216]}}
+        ]),
+    );
+    fixture.apply(
+        &fixture.note1(),
+        json!([
+            {"op":"upsert_table_row", "id":"tabl000001", "row":{"Name":"added"}, "position":"top"}
+        ]),
+    );
+    let doc = fixture.payload(&fixture.note1());
+    for cell in doc["content"][4]["content"][1]["content"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(cell["attrs"].get("colwidth").is_none());
+    }
+}
+
+#[test]
+fn upsert_padded_cells_do_not_set_widths() {
+    let fixture = Fixture::new();
+    fixture.apply(&fixture.note1(), json!([
+        {"op":"set_attrs", "id":"hdr0000002", "set":{"colwidth":[216]}},
+        {"op":"insert_after", "id":"row0000002", "nodes":[{"type":"tableRow", "content":[{"type":"tableCell", "content":[{"type":"paragraph", "content":[{"type":"text", "text":"ragged"}]}]}]}]}
+    ]));
+    fixture.apply(&fixture.note1(), json!([
+        {"op":"upsert_table_row", "id":"tabl000001", "match":{"Name":"ragged"}, "row":{"State":"Todo"}},
+        {"op":"upsert_table_row", "id":"tabl000001", "row":{"Name":"new"}, "position":"top"}
+    ]));
+    let doc = fixture.payload(&fixture.note1());
+    let rows = doc["content"][4]["content"].as_array().unwrap();
+    assert!(rows[1]["content"][0]["attrs"].get("colwidth").is_none());
+    assert!(rows[1]["content"][1]["attrs"].get("colwidth").is_none());
+    assert!(rows[4]["content"][1]["attrs"].get("colwidth").is_none());
+}
