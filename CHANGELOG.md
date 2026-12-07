@@ -5,6 +5,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- Table rows created by state operations inherit explicit column widths from the first row.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
