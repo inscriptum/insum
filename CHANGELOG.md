@@ -7,7 +7,7 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
-- Table rows created by state operations inherit explicit column widths from the first row.
+- Rows created by `upsert_table_row` inherit explicit column widths from the first row.
 
 ## [0.1.0] - 2026-12-05
 
