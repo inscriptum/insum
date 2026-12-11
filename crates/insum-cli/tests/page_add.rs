@@ -12,6 +12,28 @@ use zip::write::SimpleFileOptions;
 
 const TITLE: &str = "Страница | «кавычки» \\ [скобки]";
 
+#[test]
+fn versioned_plain_profile_creates_and_reads_plain_doc() {
+    let fixture = Fixture::new();
+    let mut artifact: Value = serde_json::from_slice(&fs::read(&fixture.schema).unwrap()).unwrap();
+    let mut nodes = artifact["nodes"].clone();
+    let mut root = nodes.as_object_mut().unwrap().remove("noteDoc").unwrap();
+    root["content"] = json!("noteTitle? (block | attachment | image)+");
+    nodes["plainDoc"] = root;
+    artifact["profiles"] =
+        json!({"plain": {"top_node": "plainDoc", "nodes": nodes, "marks": artifact["marks"]}});
+    artifact["schema_hash"] = json!(insum_core::schema::compute_hash(&artifact));
+    fs::write(&fixture.schema, artifact.to_string()).unwrap();
+    response(fixture.run(document("profile page").to_string(), true));
+    let result = response(fixture.run(document("profile page").to_string(), false));
+    let id = result["page_id"].as_str().unwrap();
+    let stored: Value =
+        serde_json::from_slice(&read_entry(&fixture.path, &format!("notes/{id}.json"))).unwrap();
+    assert_eq!(stored["type"], "plainDoc");
+    let parsed = insum_core::model::NoteDoc::parse(stored).unwrap();
+    assert_eq!(parsed.doc["type"], "plainDoc");
+}
+
 struct Fixture {
     temp: tempfile::TempDir,
     path: PathBuf,

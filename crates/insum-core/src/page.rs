@@ -35,10 +35,14 @@ pub fn add_um(
     let input = std::str::from_utf8(input)
         .map_err(|_| UmError::new(ErrorCode::NoteJsonInvalid, "page input must be UTF-8 JSON"))?;
     let doc = parse_json_limited(input, limits.max_depth, ErrorCode::NoteJsonInvalid)?;
-    if doc.get("type").and_then(Value::as_str) != Some("noteDoc") || doc.get("format").is_some() {
+    if !matches!(
+        doc.get("type").and_then(Value::as_str),
+        Some("noteDoc" | "plainDoc")
+    ) || doc.get("format").is_some()
+    {
         return Err(UmError::new(
             ErrorCode::NoteDocInvalid,
-            "page input must be a ProseMirror noteDoc document",
+            "page input must be a ProseMirror noteDoc or plainDoc document",
         ));
     }
     check_sidecar_name_fits(path)?;
@@ -86,8 +90,26 @@ fn prepare_page(
     schema: Option<&Path>,
     limits: &Limits,
 ) -> Result<PreparedPage, UmError> {
-    let artifact = resolve_schema_for_write(source, schema, limits)?.artifact;
-    if !artifact.nodes.contains_key("noteDoc")
+    let mut artifact = resolve_schema_for_write(source, schema, limits)?.artifact;
+    let mut doc = doc.clone();
+    if let Some(profile) = artifact.raw.get("profiles").and_then(|p| p.get("plain")) {
+        let mut raw = artifact.raw.clone();
+        for key in ["nodes", "marks", "top_node"] {
+            raw[key] = profile.get(key).cloned().ok_or_else(|| {
+                UmError::new(ErrorCode::SchemaMismatch, "plain profile is incomplete")
+            })?;
+        }
+        artifact = SchemaArtifact::parse(raw)?.into();
+        if artifact.top_node.as_deref() != Some("plainDoc")
+            || !artifact.nodes.contains_key("plainDoc")
+        {
+            return Err(UmError::new(
+                ErrorCode::SchemaMismatch,
+                "plain profile does not describe a plainDoc document",
+            ));
+        }
+        doc["type"] = json!("plainDoc");
+    } else if !artifact.nodes.contains_key("noteDoc")
         || artifact
             .top_node
             .as_deref()
@@ -107,9 +129,8 @@ fn prepare_page(
             "the schema artifact does not describe attrs.id on addressable blocks",
         ));
     }
-    check_input_nodes(doc, "")?;
+    check_input_nodes(&doc, "")?;
 
-    let mut doc = doc.clone();
     let generator = IdGenerator::new(rules.clone());
     let plan = plan_note(
         &doc,

@@ -18,9 +18,11 @@ pub const ID_ATTR: &str = "id";
 /// The node dictionary observed in real on-disk Inscriptum documents.
 /// Types outside it are preserved but reported as unknown (warnings) — and
 /// their text cannot be extracted.
-pub const KNOWN_NODE_TYPES: [&str; 28] = [
+pub const KNOWN_NODE_TYPES: [&str; 30] = [
     "noteDoc",
     "doc",
+    "plainDoc",
+    "titleDoc",
     "noteTitle",
     "noteSummary",
     "noteProperty",
@@ -262,9 +264,9 @@ fn validate_doc(doc: &Value) -> Result<(), UmError> {
         .get("type")
         .and_then(Value::as_str)
         .ok_or_else(|| note_doc_invalid("document missing string `type`"))?;
-    if doc_type != "noteDoc" && doc_type != "doc" {
+    if !matches!(doc_type, "noteDoc" | "doc" | "plainDoc" | "titleDoc") {
         return Err(note_doc_invalid(format!(
-            "unexpected root node type {doc_type:?} (expected noteDoc/doc)"
+            "unexpected root node type {doc_type:?} (expected noteDoc/doc/plainDoc/titleDoc)"
         )));
     }
     if !object.contains_key("content") {
