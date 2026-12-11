@@ -13,7 +13,7 @@ use zip::ZipArchive;
 use crate::canon;
 use crate::error::{ErrorCode, UmError};
 use crate::limits::Limits;
-use crate::model::{Manifest, NoteDescriptor, NoteDoc};
+use crate::model::{Doc, Manifest, NoteDescriptor};
 
 /// A `.um` container opened for reading. `file_rev` is computed from the
 /// file bytes; note payloads are decompressed on demand only (
@@ -254,11 +254,7 @@ impl UmContainer {
     /// Read and parse one note payload. The entry size is checked against
     /// the limit before decompression. No revision is computed —
     /// the light path for consumers that never output revisions.
-    pub fn read_note(
-        &mut self,
-        note: &NoteDescriptor,
-        limits: &Limits,
-    ) -> Result<NoteDoc, UmError> {
+    pub fn read_note(&mut self, note: &NoteDescriptor, limits: &Limits) -> Result<Doc, UmError> {
         self.read_note_raw(note, limits)
     }
 
@@ -274,7 +270,7 @@ impl UmContainer {
         limits: &Limits,
     ) -> Result<ParsedNote, UmError> {
         let payload = self.read_note_payload(note, limits)?;
-        let note_doc = NoteDoc::parse(parse_json_limited(
+        let note_doc = Doc::parse(parse_json_limited(
             &payload,
             limits.max_depth,
             ErrorCode::NoteJsonInvalid,
@@ -342,20 +338,16 @@ impl UmContainer {
     }
 
     /// Parse the payload into a document (bounded depth).
-    fn read_note_raw(
-        &mut self,
-        note: &NoteDescriptor,
-        limits: &Limits,
-    ) -> Result<NoteDoc, UmError> {
+    fn read_note_raw(&mut self, note: &NoteDescriptor, limits: &Limits) -> Result<Doc, UmError> {
         let payload = self.read_note_payload(note, limits)?;
         let value = parse_json_limited(&payload, limits.max_depth, ErrorCode::NoteJsonInvalid)?;
-        NoteDoc::parse(value)
+        Doc::parse(value)
     }
 }
 
 /// A note payload together with its logical revision.
 pub struct ParsedNote {
-    pub note: NoteDoc,
+    pub note: Doc,
     pub note_rev: String,
 }
 
@@ -784,7 +776,7 @@ fn initial_path_error(path: &Path, err: std::io::Error) -> UmError {
 
 /// A `.note` document opened for reading (legacy raw doc or envelope).
 pub struct NoteFile {
-    pub note: NoteDoc,
+    pub note: Doc,
     /// Envelope metadata — extracted point-wise so the whole
     /// payload is never cloned on the read path.
     pub envelope_format: Option<String>,
@@ -863,7 +855,7 @@ impl NoteFile {
             .map(str::to_owned);
         let features = value.get("features").cloned();
         let schema = value.get("schema").cloned();
-        let note = NoteDoc::parse(value)?;
+        let note = Doc::parse(value)?;
         Ok(Self {
             note,
             envelope_format,

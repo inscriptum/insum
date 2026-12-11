@@ -30,7 +30,7 @@ fn versioned_plain_profile_creates_and_reads_plain_doc() {
     let stored: Value =
         serde_json::from_slice(&read_entry(&fixture.path, &format!("notes/{id}.json"))).unwrap();
     assert_eq!(stored["type"], "plainDoc");
-    let parsed = insum_core::model::NoteDoc::parse(stored).unwrap();
+    let parsed = insum_core::model::Doc::parse(stored).unwrap();
     assert_eq!(parsed.doc["type"], "plainDoc");
 }
 

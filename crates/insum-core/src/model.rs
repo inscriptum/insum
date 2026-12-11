@@ -197,11 +197,13 @@ impl NoteDescriptor {
     }
 }
 
-/// A parsed note payload: legacy raw `noteDoc` or a document inside an
-/// `inscriptum-note` envelope.
+/// A parsed document payload, either raw or inside an `inscriptum-note` envelope.
+///
+/// Supported root types currently include `noteDoc`, `doc`, `plainDoc`, and
+/// `titleDoc`; additional document families may be added in the future.
 #[derive(Debug, Clone)]
-pub struct NoteDoc {
-    /// The ProseMirror-like document (`type: "noteDoc"`).
+pub struct Doc {
+    /// The ProseMirror-like document, retaining its original root type.
     pub doc: Value,
     /// True when the payload came wrapped in an `inscriptum-note` envelope.
     pub envelope: bool,
@@ -209,7 +211,10 @@ pub struct NoteDoc {
     pub features: Option<Value>,
 }
 
-impl NoteDoc {
+/// Compatibility alias for the former name of [`Doc`].
+pub type NoteDoc = Doc;
+
+impl Doc {
     /// Consume the parsed payload (ownership — no deep copies on the read
     /// path). Envelope version is checked.
     pub fn parse(payload: Value) -> Result<Self, UmError> {
