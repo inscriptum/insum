@@ -13,7 +13,7 @@ name = "insum"
 path = "src/main.rs"
 
 [dependencies]
-insum-core = { path = "../insum-core", version = "0.1.0" }
+insum-core = { path = "../insum-core", version = "0.1.1" }
 clap = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }

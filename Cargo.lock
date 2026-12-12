@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "insum"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "assert_cmd",
  "base64",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "insum-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "insum-test-utils",
  "libc",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "insum-test-utils"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "tempfile",

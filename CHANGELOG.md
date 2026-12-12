@@ -5,6 +5,8 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Fixed
 
 - Read current plain and title document roots and validate pages against the plugin's document schema profiles.
