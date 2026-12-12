@@ -31,7 +31,7 @@ pub mod validate;
 pub use container::{NoteFile, UmContainer};
 pub use error::{ErrorCode, UmError};
 pub use limits::Limits;
-pub use model::{BlockEntry, Manifest, NoteDescriptor, NoteDoc, traverse};
+pub use model::{BlockEntry, Doc, Manifest, NoteDescriptor, NoteDoc, traverse};
 pub use pointer::{encode_token, resolve, split};
 pub use projection::{Projection, escape_comment_value};
 pub use props::{

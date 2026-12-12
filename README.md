@@ -100,6 +100,12 @@ See [CHANGELOG.md](CHANGELOG.md) for what already works and
 
 ## Writing: `migrate-ids` and the `features.block_ids` marker
 
+The CLI reads `noteDoc`, `plainDoc`, and `titleDoc` document roots. When a
+plugin schema provides document profiles, validation selects the profile for
+the root type. `page add` creates plain pages using the plain profile; it also
+accepts legacy `noteDoc` input for this purpose. Schema validation remains
+subject to the artifact's reported capability and warnings.
+
 `insum migrate-ids <file> [--note <id>]... [--dry-run]` assigns guaranteed
 block IDs to a note's addressable blocks and stamps the
 `features.block_ids` marker. `page add` also writes the marker for the page it

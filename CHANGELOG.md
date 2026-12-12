@@ -7,6 +7,7 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Fixed
 
+- Read current plain and title document roots and validate pages against the plugin's document schema profiles.
 - Avoid duplicate branch and pull request CI runs.
 
 ### Added

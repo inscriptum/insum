@@ -635,6 +635,7 @@ pub struct PmSchema {
     marks: BTreeMap<String, PmMarkType>,
     top_node: Option<String>,
     allow_uncovered_title_family: bool,
+    profiles: HashMap<String, Box<PmSchema>>,
 }
 
 impl PmSchema {
@@ -751,6 +752,32 @@ impl PmSchema {
             });
         }
 
+        let mut profiles = HashMap::new();
+        if let Some(declared) = artifact.raw.get("profiles").and_then(Value::as_object) {
+            for profile in declared.values() {
+                let mut raw = artifact.raw.clone();
+                raw.as_object_mut()
+                    .expect("parsed schema object")
+                    .remove("profiles");
+                for key in ["nodes", "marks", "top_node"] {
+                    raw[key] = profile
+                        .get(key)
+                        .cloned()
+                        .ok_or_else(|| invalid(format!("profile is missing {key}")))?;
+                }
+                let selected = SchemaArtifact::parse(raw)?;
+                let root = selected
+                    .top_node
+                    .clone()
+                    .ok_or_else(|| invalid("profile has no top_node".into()))?;
+                if profiles
+                    .insert(root.clone(), Box::new(PmSchema::build(&selected)?))
+                    .is_some()
+                {
+                    return Err(invalid(format!("duplicate profile root {root:?}")));
+                }
+            }
+        }
         Ok(PmSchema {
             type_index,
             types,
@@ -758,6 +785,7 @@ impl PmSchema {
             marks,
             top_node: artifact.top_node.clone(),
             allow_uncovered_title_family: true,
+            profiles,
         })
     }
 
@@ -787,6 +815,13 @@ impl PmSchema {
     /// Validate one document the way `Node.fromJSON` + `Node.check` would:
     /// errors flip the verdict, warnings are verdict-neutral extras.
     pub fn check_document(&self, doc: &Value) -> crate::validate::NoteValidation {
+        if let Some(profile) = doc
+            .get("type")
+            .and_then(Value::as_str)
+            .and_then(|root| self.profiles.get(root))
+        {
+            return profile.check_document(doc);
+        }
         let mut out = crate::validate::NoteValidation::default();
 
         // Family rule from the artifact's own validation_limits: the
