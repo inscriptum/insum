@@ -14,6 +14,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 - Record schema discovery and validation limits for plain page creation.
 
+### Fixed
+
+- Support positional patch, minor and major goals and reject invalid or mixed release type forms before preparing a release.
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed
