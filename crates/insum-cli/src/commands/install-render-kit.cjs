@@ -6,11 +6,11 @@ const crypto = require('node:crypto');
 const https = require('node:https');
 const zlib = require('node:zlib');
 const { pathToFileURL } = require('node:url');
-const VERSION = '0.22.1';
-const INTEGRITY = 'sha512-yiy2c1rkPU89bV9MX6bZqtnFFCiiqjLxBNAEy2zgafsIq/VKluLsezG43NafRIejZMKkLjKEJuLl8q3z0mxpRw==';
+// Rust embeds the same pin and passes it to the bundled -e installer.
+const PIN = process.argv[1] === '--insum-install-render-kit' ? JSON.parse(process.argv[4]) : require('./render-kit-pin.json');
 const MAX_ARCHIVE = 64 * 1024 * 1024, MAX_UNPACKED = 128 * 1024 * 1024;
 function exactVersion(version) {
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw Error('Expected an exact release version, e.g. 0.22.1');
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw Error('Expected an exact release version in MAJOR.MINOR.PATCH format');
   return version;
 }
 function get(url, max) {
@@ -113,7 +113,7 @@ async function install(version, root, fetchBytes = get, beforeActivate = () => {
   const meta = JSON.parse((await fetchBytes(`https://registry.npmjs.org/@insum%2frender-kit/${version}`, 2 * 1024 * 1024)).toString('utf8'));
   const url = `https://registry.npmjs.org/@insum/render-kit/-/render-kit-${version}.tgz`;
   if (meta.name !== '@insum/render-kit' || meta.version !== version || meta.dist?.tarball !== url || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(meta.dist?.integrity || '')) throw Error('Invalid registry metadata');
-  if (version === VERSION && meta.dist.integrity !== INTEGRITY) throw Error('Pinned registry integrity mismatch');
+  if (version === PIN.version && meta.dist.integrity !== PIN.integrity) throw Error('Pinned registry integrity mismatch');
   const bytes = await fetchBytes(url, MAX_ARCHIVE);
   if ('sha512-' + crypto.createHash('sha512').update(bytes).digest('base64') !== meta.dist.integrity) throw Error('Tarball integrity mismatch');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -129,7 +129,7 @@ async function install(version, root, fetchBytes = get, beforeActivate = () => {
     return { api_version:1, installed:true, version, path:final, integrity:meta.dist.integrity };
   } finally { if (!published) fs.rmSync(stage, { recursive:true, force:true }); }
 }
-module.exports = { install, unpack, validateFiles, exactVersion, nodeSupported, VERSION, INTEGRITY };
+module.exports = { install, unpack, validateFiles, exactVersion, nodeSupported, PIN };
 if (process.argv[1] === '--insum-install-render-kit') {
-  install(process.argv[2] || VERSION, process.argv[3]).then(v => console.log(JSON.stringify(v))).catch(e => { console.error(String(e.message || e)); process.exitCode = 1; });
+  install(process.argv[2] || PIN.version, process.argv[3]).then(v => console.log(JSON.stringify(v))).catch(e => { console.error(String(e.message || e)); process.exitCode = 1; });
 }

@@ -74,7 +74,7 @@ Release setup and recovery are documented in [docs/releasing.md](docs/releasing.
 ## HTML export
 
 Install the pinned renderer once with `insum install render-kit` (or pass an
-exact compatible version, for example `insum install render-kit 0.22.1`). The
+exact compatible version, for example `insum install render-kit 0.22.0`). The
 command verifies the npm tarball and installs a local kit; no npm lifecycle
 scripts or build are run. Existing renderer directories beside the executable
 remain supported until a separate kit is installed.

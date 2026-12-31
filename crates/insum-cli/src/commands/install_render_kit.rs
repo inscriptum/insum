@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const INSTALLER: &str = include_str!("install-render-kit.cjs");
+const KIT_PIN: &str = include_str!("render-kit-pin.json");
 
 fn optional_kit_root() -> Result<Option<PathBuf>, UmError> {
     if let Some(dir) = std::env::var_os("INSUM_RENDER_KIT_DIR") {
@@ -66,7 +67,7 @@ pub fn run(version: Option<&str>) -> Result<Value, UmError> {
             })
         {
             return Err(UmError::usage(
-                "Expected an exact release version, e.g. 0.22.1",
+                "Expected an exact release version in MAJOR.MINOR.PATCH format",
             ));
         }
     }
@@ -78,6 +79,7 @@ pub fn run(version: Option<&str>) -> Result<Value, UmError> {
         .arg("--insum-install-render-kit")
         .arg(version.unwrap_or(""))
         .arg(root)
+        .arg(KIT_PIN)
         .output()
         .map_err(|e| {
             UmError::new(

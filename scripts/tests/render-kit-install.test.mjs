@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-const { install, unpack, validateFiles, nodeSupported, exactVersion } = createRequire(import.meta.url)('../../crates/insum-cli/src/commands/install-render-kit.cjs');
+const { install, unpack, validateFiles, nodeSupported, exactVersion, PIN } = createRequire(import.meta.url)('../../crates/insum-cli/src/commands/install-render-kit.cjs');
 function tar(files) {
   const chunks = [];
   for (const [name, content] of Object.entries(files)) {
@@ -136,5 +136,20 @@ test('malformed renderer smoke output cannot replace the installed kit', async (
       await assert.rejects(install(bad.version, root, async url => url.endsWith('.tgz') ? bad.archive : bad.meta), /render smoke test failed/);
       assert.equal(readFileSync(join(root, 'current'), 'utf8'), previous);
     }
+  } finally { rmSync(root, {recursive:true,force:true}); }
+});
+
+
+test('pinned version rejects registry integrity that differs from the embedded pin', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'insum-kit-pin-'));
+  try {
+    const {version, integrity} = PIN;
+    assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+    assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
+    let calls = 0;
+    const meta = Buffer.from(JSON.stringify({name:'@insum/render-kit',version,dist:{tarball:`https://registry.npmjs.org/@insum/render-kit/-/render-kit-${version}.tgz`,integrity:'sha512-'+ 'A'.repeat(86)+'=='}}));
+    await assert.rejects(install(version, root, async () => { calls++; return meta; }), /Pinned registry integrity mismatch/);
+    assert.equal(calls, 1);
+    assert.equal(existsSync(join(root, 'current')), false);
   } finally { rmSync(root, {recursive:true,force:true}); }
 });

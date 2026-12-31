@@ -4,12 +4,15 @@ Install the self-contained renderer separately from the CLI:
 
 ```sh
 insum install render-kit
-insum install render-kit 0.22.1  # optional exact version
+insum install render-kit 0.22.0  # optional exact version (example)
 insum export html notebook.um site
 ```
 
-The default is pinned in the CLI to `@insum/render-kit@0.22.1` and its
-SHA-512 npm integrity. CI tests the same pin. An explicitly selected exact
+The default version and SHA-512 npm integrity are pinned together in
+[`render-kit-pin.json`](../crates/insum-cli/src/commands/render-kit-pin.json),
+embedded in the CLI at build time. CI tests the same pin. To update it, check
+the new version and npm integrity together and run the installation and export
+tests before release. An explicitly selected exact
 version obtains its integrity from the npm registry; ranges and `latest` are
 not accepted. Installation fetches only the npm registry over HTTPS, verifies
 the tarball, paths, manifest, checksums, schema, contracts, CSS SRI and Node
