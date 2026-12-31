@@ -5,6 +5,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Documentation
+
+- Record schema discovery and validation limits for plain page creation.
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed
