@@ -63,6 +63,12 @@ fn export_tries_adjacent_renderer_when_home_is_missing() {
         .path()
         .join(if cfg!(windows) { "insum.exe" } else { "insum" });
     fs::copy(env!("CARGO_BIN_EXE_insum"), &exe).unwrap();
+    fs::create_dir(dir.path().join("renderer")).unwrap();
+    fs::write(
+        dir.path().join("renderer/MANIFEST.json"),
+        b"invalid manifest",
+    )
+    .unwrap();
     let output = Command::new(exe)
         .args(["export", "html"])
         .arg(dir.path().join("test.um"))
@@ -73,9 +79,5 @@ fn export_tries_adjacent_renderer_when_home_is_missing() {
         .output()
         .unwrap();
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.contains("renderer kit not found at"), "{error}");
-    assert!(
-        error.contains(&dir.path().join("renderer").display().to_string()),
-        "{error}"
-    );
+    assert!(error.contains("invalid renderer manifest"), "{error}");
 }
