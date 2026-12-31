@@ -45,7 +45,6 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
 | `insum create <file.um> --title <title> [--props <json>] [--dry-run] [--schema <file>]` | Create a new notebook with one title page and optional text properties; refuse existing destinations |
-
 | `insum page rename <file.um> --note <id\|title> --title <new-title> --base-note-rev <rev> [--dry-run] [--schema <file>]` | Rename an ordinary page and its manifest descriptor |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
