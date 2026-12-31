@@ -44,6 +44,7 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
 | `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
+| `insum create <file.um> --title <title> --description <text> [--dry-run] [--schema <file>]` | Create a new notebook with one title page and a description property; refuse existing destinations |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
 `query --where` is repeatable and splits each predicate at its first `=`.

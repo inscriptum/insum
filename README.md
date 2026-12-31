@@ -98,6 +98,28 @@ the binary before using HTML export.
 See [CHANGELOG.md](CHANGELOG.md) for what already works and
 [docs/insum-spec.md](docs/insum-spec.md) for the CLI behavior contract.
 
+## Create a notebook
+
+Use a current plugin-generated schema with a title profile, either from the
+vault containing the destination or explicitly with `--schema`:
+
+```sh
+insum create journal.um --title 'Журнал 🌿' --description 'Рабочие заметки' --dry-run
+insum create journal.um --title 'Журнал 🌿' --description 'Рабочие заметки'
+insum read journal.um --format compact
+insum props journal.um --get description
+```
+
+The command creates one title page, including the `description` property, and
+assigns its page and block IDs. It refuses an existing destination; a dry run
+creates no file. Add ordinary pages afterwards with `insum page add`. The JSON
+response identifies the schema hash and source and reports its validation
+capability; `partial` means validation does not prove complete editor parity.
+The page uses the family version declared by the plugin profile. Older editor
+versions or renderer kits may reject a newer page version; use a compatible kit.
+The destination filesystem must support hard links for atomic no-overwrite
+publication. Outside a vault, pass the plugin artifact via `--schema`.
+
 ## Writing: `migrate-ids` and the `features.block_ids` marker
 
 The CLI reads `noteDoc`, `plainDoc`, and `titleDoc` document roots. When a
@@ -108,7 +130,7 @@ subject to the artifact's reported capability and warnings.
 
 `insum migrate-ids <file> [--note <id>]... [--dry-run]` assigns guaranteed
 block IDs to a note's addressable blocks and stamps the
-`features.block_ids` marker. `page add` also writes the marker for the page it
+`features.block_ids` marker. `page add` and `create` also write the marker for the page each
 creates. The marker is stamped after the IDs of that exact note have been verified and
 fixed, together with the schema fingerprint they were verified under. The
 migration runs transactionally — a sidecar lock, revision rechecks inside

@@ -5,6 +5,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Create a new notebook with a title and description using `insum create`.
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed
