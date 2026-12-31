@@ -59,6 +59,7 @@ fn create_roundtrip_and_subsequent_page_and_property_writes() {
     assert!(!std::path::Path::new(&path).exists());
     let created = ok(run(&args));
     assert_eq!(created["validation_capability"], "partial");
+    assert_eq!(created["path"], path.replace('\\', "/"));
     let listing = ok(run(&["ls", &path]));
     assert_eq!(listing["notes"][0]["schemaVersion"], 5);
     let props = ok(run(&["props", &path]));
@@ -197,8 +198,54 @@ fn create_handles_non_utf8_destination_in_preview_and_response() {
             command.arg("--dry-run");
         }
         let value = ok(command.output().unwrap());
-        assert_eq!(value["path"], path.display().to_string());
+        assert_eq!(value["path"], path.to_string_lossy().replace('\\', "/"));
         assert_eq!(value["applied"], !dry_run);
         assert_eq!(path.exists(), !dry_run);
     }
+}
+
+#[test]
+fn oversized_title_and_raw_properties_are_rejected_before_parsing() {
+    let (_dir, path, schema) = fixture();
+    let oversized_title = "я".repeat(40);
+    let oversized_invalid_props = "{".repeat(65);
+    for (title, props) in [
+        (oversized_title.as_str(), "{}"),
+        ("ok", oversized_invalid_props.as_str()),
+    ] {
+        for dry_run in [false, true] {
+            let mut cmd = Command::cargo_bin("insum").unwrap();
+            cmd.args([
+                "create", &path, "--title", title, "--props", props, "--schema", &schema,
+            ])
+            .env("UM_MAX_ENTRY_BYTES", "64");
+            if dry_run {
+                cmd.arg("--dry-run");
+            }
+            let output = cmd.output().unwrap();
+            assert_eq!(output.status.code(), Some(5));
+            assert!(String::from_utf8_lossy(&output.stderr).contains("LIMIT_EXCEEDED"));
+            assert!(!std::path::Path::new(&path).exists());
+        }
+    }
+}
+
+#[test]
+fn create_response_normalizes_relative_path() {
+    let (dir, _, schema) = fixture();
+    let output = Command::cargo_bin("insum")
+        .unwrap()
+        .current_dir(dir.path())
+        .args([
+            "create",
+            "./new.um",
+            "--title",
+            "Example",
+            "--schema",
+            &schema,
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(ok(output)["path"], "new.um");
 }

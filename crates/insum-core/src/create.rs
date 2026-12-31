@@ -60,6 +60,12 @@ pub fn create_um(
     {
         return Err(UmError::usage("create requires a .um destination"));
     }
+    if title.len() > limits.max_entry_bytes || props_json.len() > limits.max_entry_bytes {
+        return Err(UmError::new(
+            ErrorCode::LimitExceeded,
+            "title or properties exceed configured entry limit",
+        ));
+    }
     if title.trim().is_empty() || title.contains(['\n', '\r']) {
         return Err(UmError::usage("title must be nonempty and fit on one line"));
     }
@@ -249,7 +255,9 @@ pub fn create_um(
             let _ = directory.sync_all();
         }
     }
+    let rendered_path = path.to_string_lossy().replace('\\', "/");
+    let rendered_path = rendered_path.strip_prefix("./").unwrap_or(&rendered_path);
     Ok(
-        json!({"api_version":1,"applied":!dry_run,"dry_run":dry_run,"path":path.display().to_string(),"page_id":if dry_run {None} else {Some(page_id)},"validation_capability":artifact.validation_capability,"schema_hash":artifact.schema_hash,"schema_source":resolved.source.as_str(),"warnings":warnings}),
+        json!({"api_version":1,"applied":!dry_run,"dry_run":dry_run,"path":rendered_path,"page_id":if dry_run {None} else {Some(page_id)},"validation_capability":artifact.validation_capability,"schema_hash":artifact.schema_hash,"schema_source":resolved.source.as_str(),"warnings":warnings}),
     )
 }

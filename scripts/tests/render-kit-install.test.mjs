@@ -20,13 +20,17 @@ function tar(files) {
   }
   return gzipSync(Buffer.concat([...chunks, Buffer.alloc(1024)]));
 }
-function fixture() {
+function fixture(mutate = () => {}) {
   const version = '1.2.3', css = 'body {}';
   const schema = JSON.stringify({schema_id:'inscriptum',schema_version:2,schema_hash:'sha256:' + 'a'.repeat(64)});
-  const entry = `export const NODE_RENDERER_INPUT_CONTRACT='inscriptum.node-renderer/input@1', NODE_RENDERER_OUTPUT_CONTRACT='inscriptum.node-renderer/output@1', PAGE_MIGRATIONS_INPUT_CONTRACT='inscriptum.page-migrations/input@1', PAGE_MIGRATIONS_OUTPUT_CONTRACT='inscriptum.page-migrations/output@1'; export async function migratePageDocument({document}) { return {ok:true,document}; } export async function renderNodeExport() { return {html:'Renderer works',files:[{name:'index.html'}]}; }`;
+  const entry = `export const NODE_RENDERER_INPUT_CONTRACT='inscriptum.node-renderer/input@1', NODE_RENDERER_OUTPUT_CONTRACT='inscriptum.node-renderer/output@1', PAGE_MIGRATIONS_INPUT_CONTRACT='inscriptum.page-migrations/input@1', PAGE_MIGRATIONS_OUTPUT_CONTRACT='inscriptum.page-migrations/output@1'; export async function migratePageDocument({document}) { return {ok:true,document}; } export async function renderNodeExport() { return {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html',data:Buffer.from('Renderer works').toString('base64')}]}; }`;
   const files = {'entry.mjs':entry,'page-migrations.mjs':'', 'schema.json':schema, 'assets/main.css':css, 'package.json':JSON.stringify({name:'@insum/render-kit',version,engines:{node:'>=22.0.0'}})};
   const checksums = Object.fromEntries(['entry.mjs','page-migrations.mjs','schema.json'].map(n => [n, 'sha256:' + createHash('sha256').update(files[n]).digest('hex')]));
   files['MANIFEST.json'] = JSON.stringify({kit:'inscriptum-export-node',kitVersion:version,schema:{schema_id:'inscriptum',schema_version:2,schema_hash:'sha256:' + 'a'.repeat(64),plugin_version:version},inputContract:'inscriptum.node-renderer/input@1',outputContract:'inscriptum.node-renderer/output@1',pageMigrations:{inputContract:'inscriptum.page-migrations/input@1',outputContract:'inscriptum.page-migrations/output@1'},nodeEngines:{range:'>=22.0.0'},supportedPageSchemaVersions:{plain:4,title:5},checksums,stylesheet:{url:`https://cdn.jsdelivr.net/npm/@insum/render-kit@${version}/assets/main.css`,integrity:'sha384-'+createHash('sha384').update(css).digest('base64')}});
+  mutate(files);
+  const finalManifest = JSON.parse(files['MANIFEST.json']);
+  for (const name of ['entry.mjs','page-migrations.mjs','schema.json']) finalManifest.checksums[name] = 'sha256:' + createHash('sha256').update(files[name]).digest('hex');
+  files['MANIFEST.json'] = JSON.stringify(finalManifest);
   const archive = tar(files), integrity = 'sha512-' + createHash('sha512').update(archive).digest('base64');
   const meta = Buffer.from(JSON.stringify({name:'@insum/render-kit',version,dist:{tarball:`https://registry.npmjs.org/@insum/render-kit/-/render-kit-${version}.tgz`,integrity}}));
   return {version,archive,meta};
@@ -86,6 +90,51 @@ test('rejects missing or invalid schema identity before activation', () => {
         writeFileSync(schemaPath, bytes); writeFileSync(manifestPath, JSON.stringify(badManifest));
         assert.throws(() => validateFiles(root, f.version), /schema mismatch/);
       }
+    }
+  } finally { rmSync(root, {recursive:true,force:true}); }
+});
+
+test('schema identity mismatch on either side cannot replace the installed kit', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'insum-kit-mismatch-'));
+  try {
+    const good = fixture();
+    await install(good.version, root, async url => url.endsWith('.tgz') ? good.archive : good.meta);
+    const previous = readFileSync(join(root, 'current'), 'utf8');
+    for (const field of ['schema_id', 'schema_version', 'schema_hash']) {
+      for (const side of ['schema.json', 'MANIFEST.json']) {
+        const bad = fixture(files => {
+          const object = JSON.parse(files[side]);
+          const identity = side === 'schema.json' ? object : object.schema;
+          identity[field] = field === 'schema_version' ? 3 : field === 'schema_hash' ? 'sha256:' + 'b'.repeat(64) : 'different';
+          files[side] = JSON.stringify(object);
+        });
+        await assert.rejects(install(bad.version, root, async url => url.endsWith('.tgz') ? bad.archive : bad.meta), /schema mismatch/);
+        assert.equal(readFileSync(join(root, 'current'), 'utf8'), previous);
+      }
+    }
+  } finally { rmSync(root, {recursive:true,force:true}); }
+});
+
+test('malformed renderer smoke output cannot replace the installed kit', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'insum-kit-output-'));
+  try {
+    const good = fixture();
+    await install(good.version, root, async url => url.endsWith('.tgz') ? good.archive : good.meta);
+    const previous = readFileSync(join(root, 'current'), 'utf8');
+    for (const output of [
+      {html:'Renderer works',files:[{name:'index.html',data:'YQ=='}]},
+      {contract:'wrong',html:'Renderer works',files:[{name:'index.html',data:'YQ=='}]},
+      {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html'}]},
+      {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html',data:''}]},
+      {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html',data:'YQ=='}]},
+      {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html',data:'not-base64'}]},
+      {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html',data:'YR=='}]},
+    ]) {
+      const bad = fixture(files => {
+        files['entry.mjs'] = files['entry.mjs'].replace("return {contract:'inscriptum.node-renderer/output@1',html:'Renderer works',files:[{name:'index.html',data:Buffer.from('Renderer works').toString('base64')}]};", `return ${JSON.stringify(output)};`);
+      });
+      await assert.rejects(install(bad.version, root, async url => url.endsWith('.tgz') ? bad.archive : bad.meta), /render smoke test failed/);
+      assert.equal(readFileSync(join(root, 'current'), 'utf8'), previous);
     }
   } finally { rmSync(root, {recursive:true,force:true}); }
 });

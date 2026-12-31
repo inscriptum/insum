@@ -104,7 +104,9 @@ async function smoke(dir, manifest) {
   const migration = await kit.migratePageDocument({contract:kit.PAGE_MIGRATIONS_INPUT_CONTRACT,order:1,schema:'plain',schemaVersion:manifest.supportedPageSchemaVersions.plain,document:doc});
   if (!migration.ok || !migration.document) throw Error('Kit migration smoke test failed');
   const output = await kit.renderNodeExport({contract:kit.NODE_RENDERER_INPUT_CONTRACT,title:'Smoke',created:'2026-01-01T00:00:00.000Z',modified:'2026-01-01T00:00:00.000Z',pages:[{order:1,title:'Smoke',document:migration.document}],images:[]});
-  if (!output.html?.includes('Renderer works') || !output.files?.some(f => f.name === 'index.html')) throw Error('Kit render smoke test failed');
+  const index = Array.isArray(output?.files) && output.files.find(f => f?.name === 'index.html');
+  const data = index?.data;
+  if (output?.contract !== manifest.outputContract || !output.html?.includes('Renderer works') || typeof data !== 'string' || !data || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data) || Buffer.from(data, 'base64').toString('base64') !== data || !Buffer.from(data, 'base64').includes(Buffer.from('Renderer works'))) throw Error('Kit render smoke test failed');
 }
 async function install(version, root, fetchBytes = get, beforeActivate = () => {}) {
   exactVersion(version);
