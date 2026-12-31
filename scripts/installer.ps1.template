@@ -88,7 +88,7 @@ try {
     }
 }
 
-Write-Host "Installed insum to $installDir. Run insum install render-kit for HTML export."
+Write-Host "Installed insum to $installDir. Open a new terminal and run insum install render-kit for HTML export."
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $entries = @($userPath -split ';' | Where-Object { $_ })
 if (-not ($entries | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -ieq $installDir.TrimEnd('\') })) {

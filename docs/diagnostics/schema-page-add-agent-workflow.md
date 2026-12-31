@@ -6,7 +6,8 @@ follow-up; it does not authorize changes to the CLI or managed instructions.
 The [captured CLI responses](schema-page-add-evidence.json) include the exact
 input, output envelopes, exit codes, before/after page revisions, schema
 metadata and dry-run hashes. They record one local execution; another vault
-may resolve a different artifact.
+may resolve a different artifact. Machine-local paths have been replaced with
+`<VAULT>`, `<SOURCE>`, and `<TEMP>` placeholders.
 
 ## Finding
 
@@ -40,6 +41,9 @@ for its actual source, hash and capability.
 ```sh
 insum schema --schema "$SCHEMA"
 insum schema --schema "$SCHEMA" --type paragraph
+# Each root query is expected to return UNSUPPORTED_NODE_TYPE (exit 6).
+insum schema --schema "$SCHEMA" --type noteDoc || test "$?" -eq 6
+insum schema --schema "$SCHEMA" --type plainDoc || test "$?" -eq 6
 cat > page.json <<'JSON'
 {"type":"noteDoc","content":[{"type":"paragraph","content":[{"type":"text","text":"Conclusion"}]}]}
 JSON
@@ -50,10 +54,10 @@ insum validate "$COPY" --schema "$SCHEMA"
 ```
 
 Using a copy of `DEVELOPMENT/insum-cli/issues/um-create.um` and the artifact
-above, dry-run left its SHA-256 unchanged. Commit added the page, read returned
-`plainDoc` and `Conclusion`, and all three prior page revisions were unchanged.
-A second trial using a `plainDoc` heading and paragraph also succeeded and
-preserved `Диагностика 🌿`. The created page had no schema warnings on separate
+above, the main run used a `plainDoc` heading and paragraph: dry-run left its
+SHA-256 unchanged, commit added the page, and read preserved `Диагностика 🌿`.
+All three prior page revisions were unchanged. A second one-paragraph `noteDoc`
+trial also succeeded and was read back as `plainDoc` with `Conclusion`. The created page had no schema warnings on separate
 `validate`; the old pages retained their pre-existing `SCHEMA_FAMILY_UNCOVERED`
 warnings; the title page also retained `SCHEMA_NODE_LEGACY` warnings. `validate` returned valid at schema level,
 with artifact capability partial. Both `page add` responses contained

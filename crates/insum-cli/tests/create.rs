@@ -174,3 +174,31 @@ fn empty_properties_default_and_invalid_json_are_safe() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("PROPERTY_NOT_FOUND"));
 }
+
+#[cfg(unix)]
+#[test]
+fn create_handles_non_utf8_destination_in_preview_and_response() {
+    use std::os::unix::ffi::OsStringExt;
+    let (dir, _, schema) = fixture();
+    let path = dir
+        .path()
+        .join(std::ffi::OsString::from_vec(b"new-\xff.um".to_vec()));
+    // macOS filesystems reject invalid UTF-8 filenames; Linux also exercises the write.
+    for dry_run in [true, false] {
+        if !dry_run && cfg!(target_os = "macos") {
+            continue;
+        }
+        let mut command = Command::cargo_bin("insum").unwrap();
+        command
+            .arg("create")
+            .arg(&path)
+            .args(["--title", "Example", "--schema", &schema]);
+        if dry_run {
+            command.arg("--dry-run");
+        }
+        let value = ok(command.output().unwrap());
+        assert_eq!(value["path"], path.display().to_string());
+        assert_eq!(value["applied"], !dry_run);
+        assert_eq!(path.exists(), !dry_run);
+    }
+}

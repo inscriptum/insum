@@ -1,18 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-const { install, unpack, nodeSupported, exactVersion } = createRequire(import.meta.url)('../../crates/insum-cli/src/commands/install-render-kit.cjs');
+const { install, unpack, validateFiles, nodeSupported, exactVersion } = createRequire(import.meta.url)('../../crates/insum-cli/src/commands/install-render-kit.cjs');
 function tar(files) {
   const chunks = [];
   for (const [name, content] of Object.entries(files)) {
-    const data = Buffer.from(content), h = Buffer.alloc(512);
+    const isLink = typeof content === 'object';
+    const data = Buffer.from(isLink ? '' : content), h = Buffer.alloc(512);
     h.write(`package/${name}`, 0, 100); h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
-    h.write(data.length.toString(8).padStart(11, '0') + '\0', 124); h.write('00000000000\0', 136); h.fill(32, 148, 156); h[156] = 48;
+    h.write(data.length.toString(8).padStart(11, '0') + '\0', 124); h.write('00000000000\0', 136); h.fill(32, 148, 156); h[156] = isLink ? content.type.charCodeAt(0) : 48;
+    if (isLink) h.write(content.target, 157, 100);
     h.write('ustar\0', 257); h.write('00', 263); let sum = 0; for (const b of h) sum += b;
     h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148); chunks.push(h, data, Buffer.alloc((512 - data.length % 512) % 512));
   }
@@ -20,11 +22,11 @@ function tar(files) {
 }
 function fixture() {
   const version = '1.2.3', css = 'body {}';
-  const schema = JSON.stringify({schema_id:'inscriptum',schema_version:2,schema_hash:'sha256:abc'});
+  const schema = JSON.stringify({schema_id:'inscriptum',schema_version:2,schema_hash:'sha256:' + 'a'.repeat(64)});
   const entry = `export const NODE_RENDERER_INPUT_CONTRACT='inscriptum.node-renderer/input@1', NODE_RENDERER_OUTPUT_CONTRACT='inscriptum.node-renderer/output@1', PAGE_MIGRATIONS_INPUT_CONTRACT='inscriptum.page-migrations/input@1', PAGE_MIGRATIONS_OUTPUT_CONTRACT='inscriptum.page-migrations/output@1'; export async function migratePageDocument({document}) { return {ok:true,document}; } export async function renderNodeExport() { return {html:'Renderer works',files:[{name:'index.html'}]}; }`;
   const files = {'entry.mjs':entry,'page-migrations.mjs':'', 'schema.json':schema, 'assets/main.css':css, 'package.json':JSON.stringify({name:'@insum/render-kit',version,engines:{node:'>=22.0.0'}})};
   const checksums = Object.fromEntries(['entry.mjs','page-migrations.mjs','schema.json'].map(n => [n, 'sha256:' + createHash('sha256').update(files[n]).digest('hex')]));
-  files['MANIFEST.json'] = JSON.stringify({kit:'inscriptum-export-node',kitVersion:version,schema:{schema_id:'inscriptum',schema_version:2,schema_hash:'sha256:abc',plugin_version:version},inputContract:'inscriptum.node-renderer/input@1',outputContract:'inscriptum.node-renderer/output@1',pageMigrations:{inputContract:'inscriptum.page-migrations/input@1',outputContract:'inscriptum.page-migrations/output@1'},nodeEngines:{range:'>=22.0.0'},supportedPageSchemaVersions:{plain:4,title:5},checksums,stylesheet:{url:`https://cdn.jsdelivr.net/npm/@insum/render-kit@${version}/assets/main.css`,integrity:'sha384-'+createHash('sha384').update(css).digest('base64')}});
+  files['MANIFEST.json'] = JSON.stringify({kit:'inscriptum-export-node',kitVersion:version,schema:{schema_id:'inscriptum',schema_version:2,schema_hash:'sha256:' + 'a'.repeat(64),plugin_version:version},inputContract:'inscriptum.node-renderer/input@1',outputContract:'inscriptum.node-renderer/output@1',pageMigrations:{inputContract:'inscriptum.page-migrations/input@1',outputContract:'inscriptum.page-migrations/output@1'},nodeEngines:{range:'>=22.0.0'},supportedPageSchemaVersions:{plain:4,title:5},checksums,stylesheet:{url:`https://cdn.jsdelivr.net/npm/@insum/render-kit@${version}/assets/main.css`,integrity:'sha384-'+createHash('sha384').update(css).digest('base64')}});
   const archive = tar(files), integrity = 'sha512-' + createHash('sha512').update(archive).digest('base64');
   const meta = Buffer.from(JSON.stringify({name:'@insum/render-kit',version,dist:{tarball:`https://registry.npmjs.org/@insum/render-kit/-/render-kit-${version}.tgz`,integrity}}));
   return {version,archive,meta};
@@ -57,8 +59,33 @@ test('archive extraction rejects traversal, links and duplicate names', () => {
   const root = mkdtempSync(join(tmpdir(), 'insum-kit-path-'));
   try {
     assert.throws(() => unpack(tar({'../escape':'x'}), root), /Unsafe/);
+    for (const type of ['1', '2']) {
+      assert.throws(() => unpack(tar({[`link-${type}`]:{type,target:'../outside'}}), root), /links and special files/);
+      assert.equal(existsSync(join(root, `link-${type}`)), false);
+    }
     assert.throws(() => unpack(tar({'a':'x','A':'y'}), root), /Duplicate/);
     const broken = Buffer.from(tar({'a':'x'})); broken[broken.length - 1] ^= 1;
     assert.throws(() => unpack(broken, root));
+  } finally { rmSync(root, {recursive:true,force:true}); }
+});
+
+test('rejects missing or invalid schema identity before activation', () => {
+  const root = mkdtempSync(join(tmpdir(), 'insum-kit-schema-'));
+  try {
+    const f = fixture(); unpack(f.archive, root);
+    const manifestPath = join(root, 'MANIFEST.json'), schemaPath = join(root, 'schema.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
+    for (const [field, invalid] of [['schema_id', ''], ['schema_version', 0], ['schema_hash', 'sha256:abc']]) {
+      for (const value of [undefined, invalid]) {
+        const badSchema = {...schema}, badManifest = structuredClone(manifest);
+        if (value === undefined) { delete badSchema[field]; delete badManifest.schema[field]; }
+        else { badSchema[field] = value; badManifest.schema[field] = value; }
+        const bytes = JSON.stringify(badSchema);
+        badManifest.checksums['schema.json'] = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+        writeFileSync(schemaPath, bytes); writeFileSync(manifestPath, JSON.stringify(badManifest));
+        assert.throws(() => validateFiles(root, f.version), /schema mismatch/);
+      }
+    }
   } finally { rmSync(root, {recursive:true,force:true}); }
 });

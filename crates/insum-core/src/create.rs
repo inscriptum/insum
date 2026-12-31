@@ -250,6 +250,6 @@ pub fn create_um(
         }
     }
     Ok(
-        json!({"api_version":1,"applied":!dry_run,"dry_run":dry_run,"path":path,"page_id":if dry_run {None} else {Some(page_id)},"validation_capability":artifact.validation_capability,"schema_hash":artifact.schema_hash,"schema_source":resolved.source.as_str(),"warnings":warnings}),
+        json!({"api_version":1,"applied":!dry_run,"dry_run":dry_run,"path":path.display().to_string(),"page_id":if dry_run {None} else {Some(page_id)},"validation_capability":artifact.validation_capability,"schema_hash":artifact.schema_hash,"schema_source":resolved.source.as_str(),"warnings":warnings}),
     )
 }

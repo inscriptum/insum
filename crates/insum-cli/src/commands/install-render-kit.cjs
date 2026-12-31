@@ -90,7 +90,8 @@ function validateFiles(dir, version) {
   }
   for (const required of ['entry.mjs', 'schema.json', 'page-migrations.mjs']) if (!manifest.checksums[required]) throw Error(`Missing checksum for ${required}`);
   const schema = readJson('schema.json');
-  if (schema.schema_id !== manifest.schema.schema_id || schema.schema_version !== manifest.schema.schema_version || schema.schema_hash !== manifest.schema.schema_hash) throw Error('Kit schema mismatch');
+  const validIdentity = value => value && typeof value.schema_id === 'string' && value.schema_id.length > 0 && Number.isInteger(value.schema_version) && value.schema_version > 0 && typeof value.schema_hash === 'string' && /^sha256:[a-f0-9]{64}$/.test(value.schema_hash);
+  if (!validIdentity(schema) || !validIdentity(manifest.schema) || schema.schema_id !== manifest.schema.schema_id || schema.schema_version !== manifest.schema.schema_version || schema.schema_hash !== manifest.schema.schema_hash) throw Error('Kit schema mismatch');
   const css = fs.readFileSync(path.join(dir, 'assets', 'main.css'));
   const sri = 'sha384-' + crypto.createHash('sha384').update(css).digest('base64');
   if (manifest.stylesheet?.integrity !== sri || manifest.stylesheet?.url !== `https://cdn.jsdelivr.net/npm/@insum/render-kit@${version}/assets/main.css`) throw Error('Kit stylesheet mismatch');

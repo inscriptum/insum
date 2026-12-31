@@ -21,7 +21,7 @@
       "insum",
       "schema",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json"
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
     ],
     "exit_code": 0,
     "response": {
@@ -33,7 +33,7 @@
         "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
         "schema_version": 2,
         "source": "explicit",
-        "source_path": "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+        "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
         "validation_capability": "partial",
         "warnings": []
       }
@@ -44,7 +44,7 @@
       "insum",
       "schema",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
       "--type",
       "noteDoc"
     ],
@@ -93,7 +93,7 @@
       "insum",
       "schema",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
       "--type",
       "plainDoc"
     ],
@@ -141,7 +141,7 @@
     "command": [
       "insum",
       "ls",
-      "/tmp/insum-schema-diagnostic/evidence.um",
+      "<TEMP>/evidence.um",
       "--with-rev"
     ],
     "exit_code": 0,
@@ -208,7 +208,7 @@
         }
       ],
       "parts": [],
-      "path": "/tmp/insum-schema-diagnostic/evidence.um",
+      "path": "<TEMP>/evidence.um",
       "type": "notepad"
     }
   },
@@ -218,11 +218,11 @@
       "insum",
       "page",
       "add",
-      "/tmp/insum-schema-diagnostic/evidence.um",
+      "<TEMP>/evidence.um",
       "--input",
-      "/tmp/insum-schema-diagnostic/page.json",
+      "<TEMP>/page.json",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
       "--dry-run"
     ],
     "exit_code": 0,
@@ -231,7 +231,7 @@
       "applied": false,
       "dry_run": true,
       "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
-      "path": "/tmp/insum-schema-diagnostic/evidence.um",
+      "path": "<TEMP>/evidence.um",
       "warnings": [],
       "would_create_count": 2
     }
@@ -242,11 +242,11 @@
       "insum",
       "page",
       "add",
-      "/tmp/insum-schema-diagnostic/evidence.um",
+      "<TEMP>/evidence.um",
       "--input",
-      "/tmp/insum-schema-diagnostic/page.json",
+      "<TEMP>/page.json",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json"
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
     ],
     "exit_code": 0,
     "response": {
@@ -269,7 +269,7 @@
       "new_page_rev": "sha256:f41b5e39e8ee246704bf6c91b34c86849f902f9313a24602c63203863a52ed2b",
       "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
       "page_id": "01MB544RCZPZXVF7P9V0KK50KC",
-      "path": "/tmp/insum-schema-diagnostic/evidence.um",
+      "path": "<TEMP>/evidence.um",
       "warnings": []
     }
   },
@@ -277,7 +277,7 @@
     "command": [
       "insum",
       "ls",
-      "/tmp/insum-schema-diagnostic/evidence.um",
+      "<TEMP>/evidence.um",
       "--with-rev"
     ],
     "exit_code": 0,
@@ -360,7 +360,7 @@
         }
       ],
       "parts": [],
-      "path": "/tmp/insum-schema-diagnostic/evidence.um",
+      "path": "<TEMP>/evidence.um",
       "type": "notepad"
     }
   },
@@ -368,7 +368,7 @@
     "command": [
       "insum",
       "read",
-      "/tmp/insum-schema-diagnostic/evidence.um",
+      "<TEMP>/evidence.um",
       "--note",
       "Conclusion",
       "--format",
@@ -423,16 +423,16 @@
           "note_title": "Conclusion"
         }
       ],
-      "path": "/tmp/insum-schema-diagnostic/evidence.um"
+      "path": "<TEMP>/evidence.um"
     }
   },
   "validate": {
     "command": [
       "insum",
       "validate",
-      "/tmp/insum-schema-diagnostic/evidence.um",
+      "<TEMP>/evidence.um",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json"
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
     ],
     "exit_code": 0,
     "response": {
@@ -501,14 +501,14 @@
               "warnings": []
             }
           ],
-          "path": "/tmp/insum-schema-diagnostic/evidence.um",
+          "path": "<TEMP>/evidence.um",
           "schema": {
             "hash_verified": true,
             "plugin_version": "0.25.0",
             "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
             "schema_version": 2,
             "source": "explicit",
-            "source_path": "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+            "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
             "validation_capability": "partial"
           },
           "valid": true,
@@ -554,7 +554,7 @@
   "source_note": "Disposable copy of DEVELOPMENT/insum-cli/issues/um-create.um at file_rev sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7.",
   "master_version": {
     "command": [
-      "/Users/d.sumbaev/DEVELOPMENT/inscriptum/insum/target/debug/insum",
+      "<SOURCE>/target/debug/insum",
       "--version"
     ],
     "exit_code": 0,
@@ -571,10 +571,10 @@
   },
   "master_schema_plainDoc": {
     "command": [
-      "/Users/d.sumbaev/DEVELOPMENT/inscriptum/insum/target/debug/insum",
+      "<SOURCE>/target/debug/insum",
       "schema",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
       "--type",
       "plainDoc"
     ],
@@ -633,7 +633,7 @@
         "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
         "schema_version": 2,
         "source": "plugin-runtime",
-        "source_path": "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+        "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
         "validation_capability": "partial",
         "warnings": []
       }
@@ -643,9 +643,9 @@
     "command": [
       "insum",
       "validate",
-      "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+      "<TEMP>/legacy-evidence.um",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json"
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
     ],
     "exit_code": 0,
     "response": {
@@ -708,14 +708,14 @@
               ]
             }
           ],
-          "path": "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+          "path": "<TEMP>/legacy-evidence.um",
           "schema": {
             "hash_verified": true,
             "plugin_version": "0.25.0",
             "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
             "schema_version": 2,
             "source": "explicit",
-            "source_path": "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+            "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
             "validation_capability": "partial"
           },
           "valid": true,
@@ -746,11 +746,11 @@
       "insum",
       "page",
       "add",
-      "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+      "<TEMP>/legacy-evidence.um",
       "--input",
-      "/tmp/insum-schema-diagnostic/legacy-input.json",
+      "<TEMP>/legacy-input.json",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
       "--dry-run"
     ],
     "exit_code": 0,
@@ -759,7 +759,7 @@
       "applied": false,
       "dry_run": true,
       "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
-      "path": "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+      "path": "<TEMP>/legacy-evidence.um",
       "warnings": [],
       "would_create_count": 1
     }
@@ -769,11 +769,11 @@
       "insum",
       "page",
       "add",
-      "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+      "<TEMP>/legacy-evidence.um",
       "--input",
-      "/tmp/insum-schema-diagnostic/legacy-input.json",
+      "<TEMP>/legacy-input.json",
       "--schema",
-      "/Users/d.sumbaev/insum/.obsidian/plugins/inscriptum/schema.json"
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
     ],
     "exit_code": 0,
     "response": {
@@ -791,7 +791,7 @@
       "new_page_rev": "sha256:851583a2865f34afa06d295136367b4d489252a3aa0930f100e6e0e2becb9fd1",
       "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
       "page_id": "01MB54644FMXS9TSTJQC4VSPNH",
-      "path": "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+      "path": "<TEMP>/legacy-evidence.um",
       "warnings": []
     }
   },
@@ -799,7 +799,7 @@
     "command": [
       "insum",
       "read",
-      "/tmp/insum-schema-diagnostic/legacy-evidence.um",
+      "<TEMP>/legacy-evidence.um",
       "--note",
       "Conclusion",
       "--format",
@@ -841,7 +841,7 @@
           "note_title": "Conclusion"
         }
       ],
-      "path": "/tmp/insum-schema-diagnostic/legacy-evidence.um"
+      "path": "<TEMP>/legacy-evidence.um"
     }
   }
 }

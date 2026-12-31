@@ -16,13 +16,13 @@ until then this document is the reference for consumers (agents and scripts).
   named arguments are opened directly).
 - Untrusted input: ZIP entry names are validated (no absolute paths, `..`,
   backslashes, duplicates), sizes and totals are enforced on actual data.
-- An initially absent `.um` or `.note` argument returns `FILE_NOT_FOUND`
+- An initially absent `.um` or `.note` input argument returns `FILE_NOT_FOUND`
   (exit 3) with a path correction hint. If a file disappears after it was
   found, or its container bytes are empty or cut off, it returns `READ_TORN`
   (exit 4) with a retry hint for fail-fast commands. `search` reports a torn
   file discovered during traversal in `skipped` and can exit successfully.
   This distinction applies to file arguments
-  across commands, including `ls`, `tree`, `read`, `search`, `validate`,
+  across commands that read existing files (the destination of `create` is an exception), including `ls`, `tree`, `read`, `search`, `validate`,
   `apply`, `migrate-ids`, and `page add`. `history` reads git: a deleted file
   with committed history still returns that history; an absent path with no
   matching history returns `FILE_NOT_FOUND`.
