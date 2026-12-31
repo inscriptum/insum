@@ -232,6 +232,23 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Create a new .um notebook.
+    Create {
+        /// Destination .um file, which must not already exist.
+        file: PathBuf,
+        /// Title of the notebook.
+        #[arg(long)]
+        title: String,
+        /// JSON object of title-page property names and string values.
+        #[arg(long, default_value = "{}")]
+        props: String,
+        /// Explicit plugin schema artifact.
+        #[arg(long)]
+        schema: Option<PathBuf>,
+        /// Validate without creating a file.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Manage pages in a .um container.
     Page {
         #[command(subcommand)]
@@ -639,6 +656,16 @@ fn main() {
                 )),
             }
         }
+        Some(Command::Create {
+            file,
+            title,
+            props,
+            schema,
+            dry_run,
+        }) => {
+            insum_core::create::create_um(file, title, props, schema.as_deref(), *dry_run, &limits)
+                .map(Output::Json)
+        }
         Some(Command::Page {
             action:
                 PageAction::Add {
@@ -720,6 +747,7 @@ fn normalize_schema_args(
         "schema",
         "migrate-ids",
         "page",
+        "create",
         "apply",
         "history",
     ];
@@ -768,7 +796,7 @@ fn normalize_schema_args(
     let command = args[command_index].to_string_lossy().into_owned();
     let schema_supported = matches!(
         command.as_str(),
-        "schema" | "validate" | "migrate-ids" | "page" | "apply"
+        "schema" | "validate" | "migrate-ids" | "page" | "create" | "apply"
     );
     if !schema_supported || schema_args.is_empty() {
         return args;

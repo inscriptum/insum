@@ -44,6 +44,7 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
 | `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
+| `insum create <file.um> --title <title> [--props <json>] [--dry-run] [--schema <file>]` | Create a new notebook with one title page and optional text properties; refuse existing destinations |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
 `query --where` is repeatable and splits each predicate at its first `=`.
@@ -602,3 +603,7 @@ the default listing, which stays byte-identical without them.
   executes document content, or performs network access. The write commands
   (`migrate-ids`, `apply`) are covered by the stage-C and stage-D sections
   above.
+
+`insum create --props` accepts a JSON object mapping nonempty property names
+to string values. The object defaults to `{}`; duplicate names, non-string
+values and invalid JSON are rejected before a destination is written.
