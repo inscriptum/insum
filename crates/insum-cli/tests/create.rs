@@ -48,8 +48,8 @@ fn create_roundtrip_and_subsequent_page_and_property_writes() {
         &path,
         "--title",
         "Привет 🌿",
-        "--description",
-        "Описание | «тест»",
+        "--props",
+        r#"{"description":"Описание | «тест»","status":"в работе","date":"2026-12-31","Пустое":""}"#,
         "--schema",
         &schema,
     ];
@@ -62,7 +62,19 @@ fn create_roundtrip_and_subsequent_page_and_property_writes() {
     let listing = ok(run(&["ls", &path]));
     assert_eq!(listing["notes"][0]["schemaVersion"], 5);
     let props = ok(run(&["props", &path]));
-    assert_eq!(props["properties"][0]["value"], "Описание | «тест»");
+    let values = props["properties"].as_array().unwrap();
+    for (name, value) in [
+        ("description", "Описание | «тест»"),
+        ("status", "в работе"),
+        ("date", "2026-12-31"),
+        ("Пустое", ""),
+    ] {
+        assert!(
+            values
+                .iter()
+                .any(|p| p["name"] == name && p["value"] == value)
+        );
+    }
     let ops = json!({"api_version":1,"note_id":created["page_id"],"base_note_rev":props["note_rev"],"operations":[{"op":"set_property","name":"extra","value":"значение"}]});
     let ops_path = format!("{path}.json");
     fs::write(&ops_path, ops.to_string()).unwrap();
@@ -91,14 +103,7 @@ fn invalid_input_and_missing_profile_leave_no_destination() {
     let (_dir, path, schema) = fixture();
     assert!(
         !run(&[
-            "create",
-            &path,
-            "--title",
-            "  ",
-            "--description",
-            "x",
-            "--schema",
-            &schema
+            "create", &path, "--title", "  ", "--props", "{}", "--schema", &schema
         ])
         .status
         .success()
@@ -109,14 +114,7 @@ fn invalid_input_and_missing_profile_leave_no_destination() {
     fs::write(&schema, artifact.to_string()).unwrap();
     assert!(
         !run(&[
-            "create",
-            &path,
-            "--title",
-            "x",
-            "--description",
-            "x",
-            "--schema",
-            &schema
+            "create", &path, "--title", "x", "--props", "{}", "--schema", &schema
         ])
         .status
         .success()
@@ -130,14 +128,7 @@ fn concurrent_creation_has_exactly_one_winner() {
     let spawn = || {
         std::process::Command::new(assert_cmd::cargo::cargo_bin!("insum"))
             .args([
-                "create",
-                &path,
-                "--title",
-                "race",
-                "--description",
-                "x",
-                "--schema",
-                &schema,
+                "create", &path, "--title", "race", "--props", "{}", "--schema", &schema,
             ])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -155,4 +146,31 @@ fn concurrent_creation_has_exactly_one_winner() {
         ok(run(&["validate", &path, "--schema", &schema]))["valid"],
         true
     );
+}
+
+#[test]
+fn empty_properties_default_and_invalid_json_are_safe() {
+    let (_dir, path, schema) = fixture();
+    for input in [
+        "[]",
+        "null",
+        "{",
+        r#"{"status":true}"#,
+        r#"{"date":123}"#,
+        r#"{"": "bad"}"#,
+        r#"{"status":"one","status":"two"}"#,
+    ] {
+        let output = run(&[
+            "create", &path, "--title", "Example", "--props", input, "--schema", &schema,
+        ]);
+        assert!(!output.status.success(), "accepted {input}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--props"));
+        assert!(!std::path::Path::new(&path).exists());
+    }
+    ok(run(&[
+        "create", &path, "--title", "Example", "--schema", &schema,
+    ]));
+    let output = run(&["props", &path]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("PROPERTY_NOT_FOUND"));
 }

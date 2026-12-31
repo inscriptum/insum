@@ -239,9 +239,9 @@ enum Command {
         /// Title of the notebook.
         #[arg(long)]
         title: String,
-        /// Description property of the notebook.
-        #[arg(long)]
-        description: String,
+        /// JSON object of title-page property names and string values.
+        #[arg(long, default_value = "{}")]
+        props: String,
         /// Explicit plugin schema artifact.
         #[arg(long)]
         schema: Option<PathBuf>,
@@ -659,18 +659,13 @@ fn main() {
         Some(Command::Create {
             file,
             title,
-            description,
+            props,
             schema,
             dry_run,
-        }) => insum_core::create::create_um(
-            file,
-            title,
-            description,
-            schema.as_deref(),
-            *dry_run,
-            &limits,
-        )
-        .map(Output::Json),
+        }) => {
+            insum_core::create::create_um(file, title, props, schema.as_deref(), *dry_run, &limits)
+                .map(Output::Json)
+        }
         Some(Command::Page {
             action:
                 PageAction::Add {

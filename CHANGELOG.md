@@ -7,7 +7,7 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ### Added
 
-- Create a new notebook with a title and description using `insum create`.
+- Create a new notebook with a title and optional text properties using `insum create --props`.
 
 ## [0.1.1] - 2026-12-12
 

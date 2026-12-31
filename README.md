@@ -104,13 +104,16 @@ Use a current plugin-generated schema with a title profile, either from the
 vault containing the destination or explicitly with `--schema`:
 
 ```sh
-insum create journal.um --title 'Журнал 🌿' --description 'Рабочие заметки' --dry-run
-insum create journal.um --title 'Журнал 🌿' --description 'Рабочие заметки'
+insum create journal.um --title 'Журнал 🌿' --props '{"description":"Рабочие заметки","status":"active"}' --dry-run
+insum create journal.um --title 'Журнал 🌿' --props '{"description":"Рабочие заметки","status":"active"}'
 insum read journal.um --format compact
 insum props journal.um --get description
 ```
 
-The command creates one title page, including the `description` property, and
+The optional `--props` JSON object sets arbitrary title-page property names
+to string values. For example, `description`, `status` and `date` are ordinary
+text properties; omit `--props` for no properties. The command creates one
+title page and
 assigns its page and block IDs. It refuses an existing destination; a dry run
 creates no file. Add ordinary pages afterwards with `insum page add`. The JSON
 response identifies the schema hash and source and reports its validation

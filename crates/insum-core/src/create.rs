@@ -1,5 +1,8 @@
 //! Create a new notebook with a schema-validated title page.
+use std::collections::BTreeMap;
 use std::io::Write;
+
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -14,11 +17,39 @@ use crate::pmschema::PmSchema;
 use crate::schema::{SchemaArtifact, addressable_types};
 use crate::validate::validate_note_doc_with_schema;
 
+struct Properties(BTreeMap<String, String>);
+
+impl<'de> Deserialize<'de> for Properties {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PropertiesVisitor;
+        impl<'de> Visitor<'de> for PropertiesVisitor {
+            type Value = Properties;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object with nonempty property names and string values")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Properties, M::Error> {
+                use serde::de::Error;
+                let mut props = BTreeMap::new();
+                while let Some((name, value)) = map.next_entry::<String, String>()? {
+                    if name.is_empty() {
+                        return Err(M::Error::custom("property names must not be empty"));
+                    }
+                    if props.insert(name, value).is_some() {
+                        return Err(M::Error::custom("duplicate property name"));
+                    }
+                }
+                Ok(Properties(props))
+            }
+        }
+        deserializer.deserialize_map(PropertiesVisitor)
+    }
+}
+
 /// Create one title-family notebook; a dry run performs validation without writing.
 pub fn create_um(
     path: &Path,
     title: &str,
-    description: &str,
+    props_json: &str,
     schema: Option<&Path>,
     dry_run: bool,
     limits: &Limits,
@@ -32,6 +63,11 @@ pub fn create_um(
     if title.trim().is_empty() || title.contains(['\n', '\r']) {
         return Err(UmError::usage("title must be nonempty and fit on one line"));
     }
+    let properties: Properties = serde_json::from_str(props_json).map_err(|e| {
+        UmError::usage(format!(
+            "--props must be a JSON object of string properties: {e}"
+        ))
+    })?;
     match std::fs::symlink_metadata(path) {
         Ok(_) => {
             return Err(UmError::new(
@@ -115,11 +151,22 @@ pub fn create_um(
             "title profile does not support schema validation",
         ));
     }
-    let mut doc = json!({"type":"titleDoc","content":[
-        {"type":"noteTitle","content":[{"type":"text","text":title}]},
-        {"type":"noteProperty","attrs":{"type":"text"},"content":[{"type":"notePropertyName","content":[{"type":"text","text":"description"}]},{"type":"notePropertyValue","content":if description.is_empty() {vec![]} else {vec![json!({"type":"text","text":description})]} }]},
-        {"type":"paragraph"}
-    ]});
+    let mut content = vec![json!({"type":"noteTitle","content":[{"type":"text","text":title}]})];
+    for (name, value) in properties.0 {
+        let value_content = if value.is_empty() {
+            vec![]
+        } else {
+            vec![json!({"type":"text","text":value})]
+        };
+        content.push(
+            json!({"type":"noteProperty","attrs":{"type":"text"},"content":[
+                {"type":"notePropertyName","content":[{"type":"text","text":name}]},
+                {"type":"notePropertyValue","content":value_content}
+            ]}),
+        );
+    }
+    content.push(json!({"type":"paragraph"}));
+    let mut doc = json!({"type":"titleDoc","content":content});
     let plan = plan_note(
         &doc,
         None,
