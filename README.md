@@ -98,6 +98,19 @@ the binary before using HTML export.
 See [CHANGELOG.md](CHANGELOG.md) for what already works and
 [docs/insum-spec.md](docs/insum-spec.md) for the CLI behavior contract.
 
+## Renaming a page
+
+Read the page to obtain its full `note_rev`, then run:
+
+```sh
+insum read notes.um --note "Old title" --format json
+insum page rename notes.um --note "Old title" --title "New title" --base-note-rev sha256:FULL_REVISION
+```
+
+Add `--dry-run` to validate without writing. Renaming requires an ordinary
+page with a plain text first title block; direct title edits through `apply`
+are refused so that the manifest stays consistent.
+
 ## Writing: `migrate-ids` and the `features.block_ids` marker
 
 The CLI reads `noteDoc`, `plainDoc`, and `titleDoc` document roots. When a

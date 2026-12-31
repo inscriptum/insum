@@ -5,6 +5,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Rename ordinary pages transactionally with revision checks and consistent manifest titles.
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed

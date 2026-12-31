@@ -44,6 +44,7 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
 | `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
+| `insum page rename <file.um> --note <id|title> --title <new-title> --base-note-rev <rev> [--dry-run] [--schema <file>]` | Rename an ordinary page and its manifest descriptor |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
 `query --where` is repeatable and splits each predicate at its first `=`.
@@ -529,6 +530,18 @@ entries. A dirty editor lease or occupied lock can return `WRITE_LOCKED`.
 If a concurrent writer changes the file, the command rebuilds from the
 latest revision and checks the title and schema again. Further changes
 after `UM_MAX_COMMIT_RETRIES` return `WRITE_CONFLICT`.
+
+## Renaming a page
+
+`insum page rename <file.um> --note <id|title> --title <new-title>
+--base-note-rev <full-sha256-revision> [--schema <file>] [--dry-run]`
+renames an ordinary page and its manifest descriptor atomically. Obtain the
+revision from `read`. The title must be nonempty and single-line, the existing
+title must match the manifest, and the new title must not collide with another
+page. A stale revision is rejected. The first title block must contain plain,
+unmarked text. Page and block IDs, remaining blocks, and unrelated ZIP entries
+are preserved. Direct `apply` edits that change the derived title are refused;
+use this command instead. Dry-run validates without writing.
 
 ## Note properties (`props`, read-only)
 

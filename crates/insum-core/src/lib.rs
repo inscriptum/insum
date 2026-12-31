@@ -20,6 +20,7 @@ pub mod lock;
 pub mod migrate;
 pub mod model;
 pub mod page;
+pub mod page_rename;
 pub mod pmschema;
 pub mod pointer;
 pub mod projection;

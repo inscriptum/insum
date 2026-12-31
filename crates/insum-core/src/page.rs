@@ -303,7 +303,7 @@ fn check_input_nodes(node: &Value, pointer: &str) -> Result<(), UmError> {
     Ok(())
 }
 
-fn ensure_title_available(
+pub(crate) fn ensure_title_available(
     container: &mut UmContainer,
     title: Option<&str>,
     limits: &Limits,
