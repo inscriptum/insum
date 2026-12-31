@@ -341,6 +341,26 @@ enum ExportAction {
 
 #[derive(clap::Subcommand, Debug)]
 enum PageAction {
+    /// Rename a plain page, preserving its page and block IDs.
+    Rename {
+        /// Existing .um container.
+        file: PathBuf,
+        /// Page ID or exact existing title.
+        #[arg(long)]
+        note: String,
+        /// New page title.
+        #[arg(long)]
+        title: String,
+        /// Full note revision from insum read or ls --with-rev.
+        #[arg(long)]
+        base_note_rev: String,
+        /// Explicit schema artifact.
+        #[arg(long)]
+        schema: Option<PathBuf>,
+        /// Validate without changing the container.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Append a plain page from ProseMirror JSON.
     Add {
         /// An existing .um container.
@@ -668,6 +688,26 @@ fn main() {
         }
         Some(Command::Page {
             action:
+                PageAction::Rename {
+                    file,
+                    note,
+                    title,
+                    base_note_rev,
+                    schema,
+                    dry_run,
+                },
+        }) => insum_core::page_rename::rename(
+            file,
+            note,
+            title,
+            base_note_rev,
+            schema.as_deref(),
+            *dry_run,
+            &limits,
+        )
+        .map(Output::Json),
+        Some(Command::Page {
+            action:
                 PageAction::Add {
                     file,
                     input,
@@ -807,12 +847,15 @@ fn normalize_schema_args(
             action_index += 1;
         }
     }
-    let insertion_index =
-        if command == "page" && args.get(action_index).is_some_and(|arg| arg == "add") {
-            action_index + 1
-        } else {
-            command_index + 1
-        };
+    let insertion_index = if command == "page"
+        && args
+            .get(action_index)
+            .is_some_and(|arg| arg == "add" || arg == "rename")
+    {
+        action_index + 1
+    } else {
+        command_index + 1
+    };
 
     let mut normalized = Vec::with_capacity(args.len());
     for (index, arg) in args.into_iter().enumerate() {

@@ -8,6 +8,7 @@ Format — Keep a Changelog; versioning — SemVer.
 ### Added
 
 - Create a new notebook with a title and optional text properties using `insum create --props`.
+- Rename ordinary pages transactionally with revision checks and consistent manifest titles.
 
 ### Documentation
 
