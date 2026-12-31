@@ -52,8 +52,6 @@ jobs:
       val: ${{ steps.plan.outputs.manifest }}
       tag: ${{ !github.event.pull_request && github.ref_name || '' }}
       publishing: ${{ !github.event.pull_request }}
-      renderer_release: ${{ steps.renderer.outputs.release }}
-      renderer_revision: ${{ steps.renderer.outputs.revision }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -77,13 +75,6 @@ jobs:
         run: |
           cmp schema/inscriptum-schema.json crates/insum-core/schema/inscriptum-schema.json
           node --test scripts/tests/*.test.mjs
-      - name: Resolve and build renderer
-        id: renderer
-        shell: bash
-        run: |
-          scripts/build-renderer-kit.sh target/distribution
-          echo "release=$(node -p "require('./target/distribution/renderer/INSUM-BUILD.json').release")" >> "$GITHUB_OUTPUT"
-          echo "revision=$(node -p "require('./target/distribution/renderer/INSUM-BUILD.json').revision")" >> "$GITHUB_OUTPUT"
       - name: Install dist
         # we specify bash to get pipefail; it guards against the `curl` command
         # failing. otherwise `sh` won't catch that `curl` returned non-0
@@ -172,12 +163,6 @@ jobs:
       - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 24.19.0
-      - name: Build renderer from resolved release
-        shell: bash
-        env:
-          INSUM_RENDERER_RELEASE: ${{ needs.plan.outputs.renderer_release }}
-          INSUM_RENDERER_REVISION: ${{ needs.plan.outputs.renderer_revision }}
-        run: scripts/build-renderer-kit.sh target/distribution
       - name: Build artifacts
         shell: bash
         env:
@@ -238,12 +223,6 @@ jobs:
           pattern: artifacts-*
           path: target/distrib/
           merge-multiple: true
-      - name: Build renderer from resolved release
-        shell: bash
-        env:
-          INSUM_RENDERER_RELEASE: ${{ needs.plan.outputs.renderer_release }}
-          INSUM_RENDERER_REVISION: ${{ needs.plan.outputs.renderer_revision }}
-        run: scripts/build-renderer-kit.sh target/distribution
       - id: cargo-dist
         shell: bash
         env:

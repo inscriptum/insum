@@ -9,14 +9,19 @@ Format — Keep a Changelog; versioning — SemVer.
 
 - Create a new notebook with a title and optional text properties using `insum create --props`.
 - Rename ordinary pages transactionally with revision checks and consistent manifest titles.
+- Install a pinned, verified renderer kit separately with `insum install render-kit`.
 
-### Documentation
+### Changed
 
-- Record schema discovery and validation limits for plain page creation.
+- CLI installation no longer downloads or bundles the renderer; existing adjacent kits remain supported.
 
 ### Fixed
 
 - Support positional patch, minor and major goals and reject invalid or mixed release type forms before preparing a release.
+
+### Documentation
+
+- Record schema discovery and validation limits for plain page creation.
 
 ## [0.1.1] - 2026-12-12
 

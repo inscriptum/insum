@@ -20,15 +20,11 @@ case "$install_dir" in *:*|*'
 work=$(mktemp -d "$install_dir/.insum-install.XXXXXXXX")
 restore=0
 moved_binary=0
-moved_renderer=0
 installed_binary=0
-installed_renderer=0
 cleanup() {
   if [ "$restore" = 1 ]; then
     [ "$installed_binary" = 0 ] || rm -rf "$install_dir/insum"
-    [ "$installed_renderer" = 0 ] || rm -rf "$install_dir/renderer"
     if [ "$moved_binary" = 1 ] && { [ -e "$work/old-insum" ] || [ -L "$work/old-insum" ]; }; then mv "$work/old-insum" "$install_dir/insum" || return; fi
-    if [ "$moved_renderer" = 1 ] && { [ -e "$work/old-renderer" ] || [ -L "$work/old-renderer" ]; }; then mv "$work/old-renderer" "$install_dir/renderer" || return; fi
   fi
   rm -rf "$work"
 }
@@ -42,28 +38,17 @@ else echo 'sha256sum or shasum is required.' >&2; exit 1; fi
 mkdir "$work/unpack"
 tar -xJf "$work/archive" -C "$work/unpack"
 root="$work/unpack/${archive%.tar.xz}"
-[ -f "$root/insum" ] && [ -f "$root/renderer/entry.mjs" ] && [ -f "$root/renderer/MANIFEST.json" ] || { echo 'Invalid archive layout.' >&2; exit 1; }
+[ -f "$root/insum" ] || { echo 'Invalid archive layout.' >&2; exit 1; }
 # Keep backups in the same filesystem and restore them on a failed update.
 restore=1
 if [ -e "$install_dir/insum" ] || [ -L "$install_dir/insum" ]; then
   moved_binary=1
   mv "$install_dir/insum" "$work/old-insum"
 fi
-if [ -e "$install_dir/renderer" ] || [ -L "$install_dir/renderer" ]; then
-  moved_renderer=1
-  mv "$install_dir/renderer" "$work/old-renderer"
-fi
 installed_binary=1
 mv "$root/insum" "$install_dir/insum"
-installed_renderer=1
-mv "$root/renderer" "$install_dir/renderer"
 chmod +x "$install_dir/insum"
 restore=0
-printf 'Installed insum and renderer in %s\n' "$install_dir"
+printf 'Installed insum in %s; run insum install render-kit for HTML export\n' "$install_dir"
 @PATH_SETUP@
 setup_insum_path
-if ! command -v node >/dev/null 2>&1; then
-  echo 'Warning: Node.js is required for HTML export; see renderer/MANIFEST.json for supported versions.' >&2
-elif ! node --input-type=module -e 'import(process.argv[1]).catch(() => process.exit(1))' "$install_dir/renderer/entry.mjs" >/dev/null 2>&1; then
-  echo 'Warning: renderer could not run with this Node.js; see renderer/MANIFEST.json for supported versions.' >&2
-fi

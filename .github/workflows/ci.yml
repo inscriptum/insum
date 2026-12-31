@@ -29,14 +29,14 @@ jobs:
         run: cargo build --all-targets
       - name: Test
         run: cargo test --workspace --all-features
-      - name: Build and verify renderer kit
+      - name: Install the pinned renderer kit
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: scripts/build-renderer-kit.sh target/distribution
-      - name: Test export with packaged renderer
-        env:
-          INSUM_TEST_RENDERER: ${{ github.workspace }}/target/distribution/renderer
+          INSUM_RENDER_KIT_DIR: ${{ github.workspace }}/target/renderer-kit
+        run: |
+          target/debug/insum${{ runner.os == 'Windows' && '.exe' || '' }} install render-kit
+          echo "INSUM_TEST_RENDERER=$INSUM_RENDER_KIT_DIR/$(cat "$INSUM_RENDER_KIT_DIR/current")" >> "$GITHUB_ENV"
+      - name: Test export with installed renderer
         run: cargo test -p insum --test export_html real_renderer_exports_registered_image_when_available
       - name: Test release installers
         env:
@@ -45,6 +45,7 @@ jobs:
       - name: Stage binary
         shell: bash
         run: |
+          mkdir -p target/distribution
           cp target/debug/insum${{ runner.os == 'Windows' && '.exe' || '' }} target/distribution/
           tar -czf target/insum-${{ runner.os }}.tar.gz -C target/distribution .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

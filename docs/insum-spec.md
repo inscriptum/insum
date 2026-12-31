@@ -621,3 +621,13 @@ the default listing, which stays byte-identical without them.
 `insum create --props` accepts a JSON object mapping nonempty property names
 to string values. The object defaults to `{}`; duplicate names, non-string
 values and invalid JSON are rejected before a destination is written.
+
+## Installing the HTML renderer
+
+`insum install render-kit [version]` downloads and verifies the exact npm
+renderer kit, defaulting to the version and integrity pinned by the CLI.
+The installer requires compatible Node.js, validates the package and its
+contracts, and activates the verified kit atomically. HTML export uses that
+local kit without network access. Older renderer directories beside the
+executable remain usable when no kit is installed. See
+[renderer-kit.md](renderer-kit.md) for storage, trust and browser requirements.

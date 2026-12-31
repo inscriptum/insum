@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-test('local install restores both old components when a marker cannot be created', { skip: process.platform === 'win32' }, () => {
+test('local install restores the binary and preserves the legacy renderer on failure', { skip: process.platform === 'win32' }, () => {
   const root = mkdtempSync(join(tmpdir(), 'insum-local-'));
   try {
     for (const dir of ['scripts', 'target/release', 'bin', 'install/renderer']) mkdirSync(join(root, dir), { recursive: true });
@@ -13,10 +13,9 @@ test('local install restores both old components when a marker cannot be created
     writeFileSync(join(root, 'target/release/insum'), 'new binary');
     writeFileSync(join(root, 'install/insum'), 'old binary');
     writeFileSync(join(root, 'install/renderer/old'), 'old renderer');
-    writeFileSync(join(root, 'scripts/build-renderer-kit.sh'), '#!/bin/sh\nmkdir -p "$1/renderer"\nprintf new > "$1/renderer/new"\n');
     writeFileSync(join(root, 'bin/cargo'), '#!/bin/sh\nexit 0\n');
-    writeFileSync(join(root, 'bin/touch'), '#!/bin/sh\ncase "$1" in */installed-renderer) exit 1;; esac\nexec /usr/bin/touch "$@"\n');
-    for (const file of ['scripts/build-renderer-kit.sh', 'bin/cargo', 'bin/touch']) chmodSync(join(root, file), 0o755);
+    writeFileSync(join(root, 'bin/touch'), '#!/bin/sh\ncase "$1" in */installed-insum) exit 1;; esac\nexec /usr/bin/touch "$@"\n');
+    for (const file of ['bin/cargo', 'bin/touch']) chmodSync(join(root, file), 0o755);
     const result = spawnSync('bash', [join(root, 'scripts/install-local.sh')], { env: { ...process.env, INSUM_INSTALL_DIR: join(root, 'install'), PATH: `${join(root, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' });
     assert.notEqual(result.status, 0);
     assert.equal(readFileSync(join(root, 'install/insum'), 'utf8'), 'old binary');

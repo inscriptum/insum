@@ -9,7 +9,7 @@ and atomic block-level writes.
 Command groups:
 
 - **Read** — `ls`, `search`, `query`, `tree`, `block get`, `read`, `validate`, `schema`, `history`
-- **Export** — `export html <file.um> <new-directory>`
+- **Export** — `install render-kit [version]`, `export html <file.um> <new-directory>`
 - **Write** — `migrate-ids` (shipped); `apply` (shipped — block-level
   writes by ID with a revision CAS; see [docs/insum-spec.md](docs/insum-spec.md),
   stage D)
@@ -24,7 +24,7 @@ Install insum globally with npm:
 npm install -g insum
 ```
 
-The package installs the CLI and HTML renderer together.
+The package installs the CLI. Install the renderer separately before HTML export.
 
 ### Quick install
 
@@ -40,7 +40,7 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/inscriptum/insum/releas
 irm https://github.com/inscriptum/insum/releases/latest/download/insum-installer.ps1 | iex
 ```
 
-The installers download the CLI and renderer and verify the archive checksum.
+The installers download the CLI and verify the archive checksum.
 They print the directory to add to `PATH`: `~/.insum/bin` on macOS and Linux,
 or `%LOCALAPPDATA%\insum\bin` on Windows. Set `INSUM_INSTALL_DIR` to choose
 another directory.
@@ -48,8 +48,7 @@ another directory.
 ### Manual installation
 
 Download the archive for your platform from [GitHub Releases](https://github.com/inscriptum/insum/releases),
-extract it, and add its directory to `PATH`. Keep `renderer/` next to the
-`insum` executable.
+extract it, and add its directory to `PATH`.
 
 ### Install via Cargo
 
@@ -57,8 +56,7 @@ extract it, and add its directory to `PATH`. Keep `renderer/` next to the
 cargo install insum
 ```
 
-Cargo installs the CLI executable. To use HTML export, also copy `renderer/`
-from the matching release archive next to the installed executable.
+Cargo installs the CLI executable.
 
 Prebuilt releases support macOS (arm64 and x64), Linux glibc (arm64 and x64),
 and Windows x64. HTML export requires a compatible Node.js version; the
@@ -69,11 +67,17 @@ Release setup and recovery are documented in [docs/releasing.md](docs/releasing.
 
 ## Requirements
 
-- HTML export needs Node.js and the renderer included in the release archive.
+- HTML export needs a compatible Node.js and an installed renderer kit.
 - `git` in PATH — only for `insum history` (it reads the git history of
   the target file); every other command works without git.
 
 ## HTML export
+
+Install the pinned renderer once with `insum install render-kit` (or pass an
+exact compatible version, for example `insum install render-kit 0.22.1`). The
+command verifies the npm tarball and installs a local kit; no npm lifecycle
+scripts or build are run. Existing renderer directories beside the executable
+remain supported until a separate kit is installed.
 
 Run `insum export html notebook.um site` to create a new directory containing
 `index.html` and its assets. The destination must not exist. The JSON response
@@ -89,9 +93,7 @@ so properties are accepted among the trailing blocks as well as before them.
 Known newer page schema versions are rejected. Older documents are validated
 and attempted, but migrations are not yet available in the kit; they may fail
 validation or render differently. The response lists known older pages under
-`legacy_pages_without_migration`. `cargo install` supplies only the executable:
-obtain the matching release archive and place its `renderer` folder alongside
-the binary before using HTML export.
+`legacy_pages_without_migration`.
 
 ## Status
 
@@ -185,6 +187,6 @@ branch under Apache-2.0.
 
 ### Local development install
 
-Run `make install` to build the current CLI in release mode and install it with the latest verified renderer. Requires Rust, Node.js, npm, Git, GitHub CLI (`gh`), tar and make; renderer preparation needs network access. Set `INSUM_INSTALL_DIR` to choose the installation directory (default `~/.insum/bin`). For bash, zsh and fish, the installer updates your shell configuration for new sessions; follow its instruction for the current terminal. For other shells, add the directory to `PATH` as instructed.
+Run `make install` to build and install the current CLI in release mode. It requires Rust and make; install the renderer separately with `insum install render-kit` when needed. Set `INSUM_INSTALL_DIR` to choose the installation directory (default `~/.insum/bin`). For bash, zsh and fish, the installer updates your shell configuration for new sessions; follow its instruction for the current terminal. For other shells, add the directory to `PATH` as instructed.
 
 Use `make release` (or `make release VERSION=minor` / `VERSION=major`) to prepare a local release; see [releasing](docs/releasing.md).

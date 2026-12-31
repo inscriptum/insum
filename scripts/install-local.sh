@@ -12,25 +12,20 @@ case "$install_dir" in *:*|*'
 work=$(mktemp -d "$install_dir/.insum-install.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cargo build --release -p insum
-"$root/scripts/build-renderer-kit.sh" "$work"
 cp "$root/target/release/insum" "$work/insum"
-# Reuse the installer transaction for both binary and renderer.
+# Preserve the existing renderer during a binary-only install.
 restore=1
 cleanup() {
  if [ "$restore" = 1 ]; then
    [ ! -e "$work/installed-insum" ] || rm -f "$install_dir/insum"
-   [ ! -e "$work/installed-renderer" ] || rm -rf "$install_dir/renderer"
    [ ! -e "$work/old-insum" ] || mv "$work/old-insum" "$install_dir/insum"
-   [ ! -e "$work/old-renderer" ] || mv "$work/old-renderer" "$install_dir/renderer"
  fi
  rm -rf "$work"
 }
 trap cleanup EXIT
 [ ! -e "$install_dir/insum" ] || mv "$install_dir/insum" "$work/old-insum"
-[ ! -e "$install_dir/renderer" ] || mv "$install_dir/renderer" "$work/old-renderer"
 touch "$work/installed-insum"; mv "$work/insum" "$install_dir/insum"
-touch "$work/installed-renderer"; mv "$work/renderer" "$install_dir/renderer"
 restore=0
 . "$root/scripts/path-setup.sh"
 setup_insum_path
-printf 'Installed insum and renderer in %s\n' "$install_dir"
+printf 'Installed insum in %s; run insum install render-kit for HTML export\n' "$install_dir"
