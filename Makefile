@@ -6,7 +6,7 @@ ifneq ($(filter release,$(MAKECMDGOALS)),)
 ifneq ($(words $(filter release,$(MAKECMDGOALS))),1)
 $(error Specify release exactly once)
 endif
-release_args := $(filter-out release,$(MAKECMDGOALS))
+override release_args := $(filter-out release,$(MAKECMDGOALS))
 ifneq ($(words $(release_args)),0)
 ifneq ($(words $(release_args)),1)
 $(error Specify exactly one of patch, minor or major)
@@ -14,12 +14,12 @@ endif
 ifneq ($(origin VERSION),undefined)
 $(error Specify either a positional release type or VERSION, not both)
 endif
-release_type := $(release_args)
+override release_type := $(release_args)
 else
 ifeq ($(origin VERSION),undefined)
-release_type := patch
+override release_type := patch
 else
-release_type := $(VERSION)
+override release_type := $(value VERSION)
 endif
 endif
 ifneq ($(release_type),patch)

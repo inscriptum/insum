@@ -75,9 +75,12 @@ test('make release selects versions and rejects invalid goals without side effec
     [['release'], '0.1.1'], [['release', 'patch'], '0.1.1'],
     [['release', 'minor'], '0.2.0'], [['release', 'major'], '1.0.0'],
     [['release', 'VERSION=minor'], '0.2.0'], [['release', 'VERSION=major'], '1.0.0'],
+    [['release', 'VERSION=minor', 'VERSION=major'], '1.0.0'],
     [['release', 'bad'], null], [['release', 'minor', 'major'], null],
     [['release', 'minor', 'VERSION=minor'], null], [['release', 'VERSION=bad'], null],
     [['release', 'VERSION='], null], [['release', 'install'], null],
+    [['release', 'VERSION=$(shell touch injected)'], null],
+    [['release', 'VERSION=bad', 'release_type=minor'], null],
   ]) {
     const dir = mkdtempSync(join(tmpdir(), 'insum-make-release-'));
     try {
@@ -109,5 +112,3 @@ test('make release selects versions and rejects invalid goals without side effec
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
-
-test.todo('reject repeated conflicting VERSION assignments before release preparation');
