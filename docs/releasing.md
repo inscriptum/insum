@@ -1,6 +1,6 @@
 # Releasing
 
-Start from a clean working tree with unreleased changelog entries. Install Rust (including rustfmt and clippy), Node.js, Git, make, tar and xz. Run `make release` for a patch release, or `make release VERSION=minor` / `VERSION=major`. This updates workspace and dependency versions, Cargo.lock and the changelog, runs checks, and creates a local commit and annotated version tag. A failed check leaves changes for inspection; no push or publication occurs.
+Start from a clean working tree with unreleased changelog entries. Install Rust (including rustfmt and clippy), Node.js, Git, make, tar and xz. Run `make release` for a patch release, or `make release minor` / `make release major` (also `make release patch`). The existing `make release VERSION=minor` / `VERSION=major` syntax remains supported. Specify only one type, using either a positional goal or `VERSION`; invalid values and combinations of the two forms are rejected before any changes. GNU Make resolves repeated `VERSION=` assignments to the last value before reading the Makefile. This updates workspace and dependency versions, Cargo.lock and the changelog, runs checks, and creates a local commit and annotated version tag. A failed check leaves changes for inspection; no push or publication occurs.
 
 Review the result, then explicitly push it:
 

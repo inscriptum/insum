@@ -5,6 +5,10 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- Support positional patch, minor and major goals and reject invalid or mixed release type forms before preparing a release.
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed
