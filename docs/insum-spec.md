@@ -602,3 +602,13 @@ the default listing, which stays byte-identical without them.
   executes document content, or performs network access. The write commands
   (`migrate-ids`, `apply`) are covered by the stage-C and stage-D sections
   above.
+
+## Installing the HTML renderer
+
+`insum install render-kit [version]` downloads and verifies the exact npm
+renderer kit, defaulting to the version and integrity pinned by the CLI.
+The installer requires compatible Node.js, validates the package and its
+contracts, and activates the verified kit atomically. HTML export uses that
+local kit without network access. Older renderer directories beside the
+executable remain usable when no kit is installed. See
+[renderer-kit.md](renderer-kit.md) for storage, trust and browser requirements.

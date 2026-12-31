@@ -44,6 +44,11 @@ struct Cli {
 
 #[derive(clap::Subcommand, Debug)]
 enum Command {
+    /// Install separately distributed components.
+    Install {
+        #[command(subcommand)]
+        action: InstallAction,
+    },
     /// Export a .um notebook.
     Export {
         #[command(subcommand)]
@@ -312,6 +317,12 @@ enum Command {
 }
 
 #[derive(clap::Subcommand, Debug)]
+enum InstallAction {
+    /// Install a verified renderer kit; defaults to the version pinned by this CLI.
+    RenderKit { version: Option<String> },
+}
+
+#[derive(clap::Subcommand, Debug)]
 enum ExportAction {
     /// Export a .um notebook as a local HTML site.
     Html {
@@ -440,6 +451,9 @@ fn main() {
             write_stdout(&bytes);
             std::process::exit(0);
         }
+        Some(Command::Install {
+            action: InstallAction::RenderKit { version },
+        }) => commands::install_render_kit::run(version.as_deref()).map(Output::Json),
         Some(Command::Export {
             action: ExportAction::Html { file, output },
         }) => commands::export_html::run(file, output, &limits).map(Output::Json),

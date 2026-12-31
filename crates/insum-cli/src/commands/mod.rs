@@ -4,6 +4,7 @@ pub mod apply;
 pub mod block;
 pub mod export_html;
 pub mod history;
+pub mod install_render_kit;
 pub mod ls;
 pub mod migrate_ids;
 pub mod page;

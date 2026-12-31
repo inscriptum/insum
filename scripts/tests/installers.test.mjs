@@ -95,8 +95,6 @@ if (!isWindows) {
       archive = path.join(dist, name);
       const rootName = name.replace(/\.tar\.xz$/, '');
       writeArchive(archive, rootName, {
-        'renderer/entry.mjs': 'export const ready = true;\n',
-        'renderer/MANIFEST.json': '{}',
         insum: '#!/bin/sh\necho insum\n',
       });
       for (const artifact of Object.values(ARCHIVES)) {
@@ -117,8 +115,6 @@ if (!isWindows) {
       rmSync(path.join(env.PATH.split(path.delimiter)[0], 'mv'), { force: true });
       const name = path.basename(archive);
       writeArchive(archive, name.replace(/\.tar\.xz$/, ''), {
-        'renderer/entry.mjs': 'export const ready = true;\n',
-        'renderer/MANIFEST.json': '{}',
         insum: '#!/bin/sh\necho insum\n',
       });
       generate(dist, 'https://example.org/releases/v0.1.0');
@@ -128,13 +124,14 @@ if (!isWindows) {
       return spawnSync('sh', [path.join(dist, 'insum-installer.sh')], { env, encoding: 'utf8' });
     }
 
-    it('installs binary and renderer and updates', () => {
+    it('installs the binary and preserves a legacy renderer on update', () => {
       assert.equal(runInstaller().status, 0);
       assert.equal(execFileSync(path.join(install, 'insum'), [], { encoding: 'utf8' }).trim(), 'insum');
-      assert.ok(existsSync(path.join(install, 'renderer/entry.mjs')));
+      assert.equal(existsSync(path.join(install, 'renderer')), false);
+      mkdirSync(path.join(install, 'renderer'));
       writeFileSync(path.join(install, 'renderer/old'), 'old');
       assert.equal(runInstaller().status, 0);
-      assert.equal(existsSync(path.join(install, 'renderer/old')), false);
+      assert.equal(readFileSync(path.join(install, 'renderer/old'), 'utf8'), 'old');
     });
 
     it('rejects a colon in the install directory before replacing files', () => {
@@ -178,20 +175,16 @@ if (!isWindows) {
       assert.deepEqual(readdirSync(install).filter((name) => name.startsWith('.insum-install.')), []);
     });
 
-    it('installs the real binary and renderer when smoke testing is enabled', { skip: !smoke }, () => {
+    it('installs the real binary when smoke testing is enabled', { skip: !smoke }, () => {
       const staged = path.join(temp, archive.split(path.sep).at(-1).replace(/\.tar\.xz$/, ''));
-      const renderer = path.join(ROOT, 'target/distribution/renderer');
       mkdirSync(staged, { recursive: true });
       copyFileSync(path.join(ROOT, 'target/debug/insum'), path.join(staged, 'insum'));
-      rmSync(path.join(staged, 'renderer'), { recursive: true, force: true });
-      execFileSync('cp', ['-R', renderer, path.join(staged, 'renderer')]);
       execFileSync('tar', ['-cJf', archive, '-C', temp, path.basename(staged)]);
       generate(dist, 'https://example.org/releases/v0.1.0');
       const result = runInstaller();
       assert.equal(result.status, 0, result.stderr);
       const version = spawnSync(path.join(install, 'insum'), ['--version'], { stdio: 'pipe' });
       assert.equal(version.status, 0);
-      execFileSync('node', [path.join(ROOT, 'scripts/verify-renderer.mjs'), path.join(install, 'renderer')], { stdio: 'pipe' });
     });
   });
 } else {
@@ -210,8 +203,6 @@ if (!isWindows) {
       archive = path.join(dist, ARCHIVES.WINDOWS_SHA256);
       writeArchive(archive, 'insum-x86_64-pc-windows-msvc', {
         'insum.exe': 'binary',
-        'renderer/entry.mjs': 'export const ready = true;',
-        'renderer/MANIFEST.json': '{}',
       });
       for (const artifact of Object.values(ARCHIVES)) {
         if (artifact !== path.basename(archive)) writeFileSync(path.join(dist, artifact), 'other platform');
@@ -243,8 +234,6 @@ if (!isWindows) {
       writeFileSync(env.TEST_PATH, 'C:\\existing');
       writeArchive(archive, 'insum-x86_64-pc-windows-msvc', {
         'insum.exe': 'binary',
-        'renderer/entry.mjs': 'export const ready = true;',
-        'renderer/MANIFEST.json': '{}',
       });
       generate(dist, 'https://example.org/releases/v0.1.0');
     });
@@ -265,12 +254,13 @@ if (!isWindows) {
       let result = runInstaller();
       assert.equal(result.status, 0, result.stderr);
       assert.ok(existsSync(path.join(install, 'insum.exe')));
-      assert.ok(existsSync(path.join(install, 'renderer/entry.mjs')));
+      assert.equal(existsSync(path.join(install, 'renderer')), false);
+      mkdirSync(path.join(install, 'renderer'));
       writeFileSync(path.join(install, 'renderer/old'), 'old');
       result = runInstaller();
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(path.join(install, 'unrelated'), 'utf8'), 'keep');
-      assert.equal(existsSync(path.join(install, 'renderer/old')), false);
+      assert.equal(readFileSync(path.join(install, 'renderer/old'), 'utf8'), 'old');
       const entries = readFileSync(env.TEST_PATH, 'utf8').split(';').map(entry => entry.trim());
       assert.equal(entries[0], 'C:\\existing');
       const expectedDir = realpathSync.native(install).toLowerCase();
@@ -306,19 +296,18 @@ if (!isWindows) {
       assert.equal(result.status, 0, result.stderr);
     });
 
-    it('installs the real binary and renderer when smoke testing is enabled', { skip: !smoke }, () => {
+    it('installs the real binary when smoke testing is enabled', { skip: !smoke }, () => {
       const zip = path.join(temp, 'smoke.zip');
       const staging = path.join(temp, 'smoke', 'insum-x86_64-pc-windows-msvc');
       mkdirSync(staging, { recursive: true });
       copyFileSync(path.join(ROOT, 'target/debug/insum.exe'), path.join(staging, 'insum.exe'));
-      execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Copy-Item -LiteralPath '${path.join(ROOT, 'target/distribution/renderer').replaceAll("'", "''")}' -Destination '${path.join(staging, 'renderer').replaceAll("'", "''")}' -Recurse; Get-ChildItem -LiteralPath '${staging.replaceAll("'", "''")}' -Recurse -File | Where-Object { $_.LastWriteTime.Year -lt 1980 } | ForEach-Object { $_.LastWriteTime = [datetime]'1980-01-01' }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${path.dirname(staging).replaceAll("'", "''")}', '${zip.replaceAll("'", "''")}')`]);
+      execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Get-ChildItem -LiteralPath '${staging.replaceAll("'", "''")}' -Recurse -File | Where-Object { $_.LastWriteTime.Year -lt 1980 } | ForEach-Object { $_.LastWriteTime = [datetime]'1980-01-01' }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${path.dirname(staging).replaceAll("'", "''")}', '${zip.replaceAll("'", "''")}')`]);
       copyFileSync(zip, archive);
       generate(dist, 'https://example.org/releases/v0.1.0');
       const result = runInstaller();
       assert.equal(result.status, 0, result.stderr);
       const version = spawnSync(path.join(install, 'insum.exe'), ['--version'], { stdio: 'pipe' });
       assert.equal(version.status, 0);
-      execFileSync('node', [path.join(ROOT, 'scripts/verify-renderer.mjs'), path.join(install, 'renderer')], { stdio: 'pipe' });
     });
   });
 }

@@ -44,16 +44,17 @@ pub fn run(file: &Path, output: &Path, limits: &Limits) -> Result<Value, UmError
         return Err(UmError::usage("export html requires a .um notebook"));
     }
     let exe = std::env::current_exe()?;
-    let kit = exe
+    let exe_dir = exe
         .parent()
-        .ok_or_else(|| UmError::new(ErrorCode::Internal, "cannot locate executable directory"))?
-        .join("renderer");
+        .ok_or_else(|| UmError::new(ErrorCode::Internal, "cannot locate executable directory"))?;
+    let kit = super::install_render_kit::locate(exe_dir)?;
     let manifest: Value =
         serde_json::from_slice(&fs::read(kit.join("MANIFEST.json")).map_err(|e| {
             UmError::new(
                 ErrorCode::SchemaUnavailable,
                 format!("renderer kit not found at {}: {e}", kit.display()),
             )
+            .with_hint("Run insum install render-kit to install a compatible renderer.")
         })?)
         .map_err(|e| {
             UmError::new(

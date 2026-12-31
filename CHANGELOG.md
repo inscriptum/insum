@@ -5,6 +5,14 @@ Format — Keep a Changelog; versioning — SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Install a pinned, verified renderer kit separately with `insum install render-kit`.
+
+### Changed
+
+- CLI installation no longer downloads or bundles the renderer; existing adjacent kits remain supported.
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed
