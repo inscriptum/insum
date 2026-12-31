@@ -303,7 +303,7 @@ fn check_input_nodes(node: &Value, pointer: &str) -> Result<(), UmError> {
     Ok(())
 }
 
-fn ensure_title_available(
+pub(crate) fn ensure_title_available(
     container: &mut UmContainer,
     title: Option<&str>,
     limits: &Limits,
@@ -365,7 +365,7 @@ fn unique_page_location(container: &mut UmContainer) -> (String, String) {
     }
 }
 
-fn page_ulid() -> String {
+pub(crate) fn page_ulid() -> String {
     const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)

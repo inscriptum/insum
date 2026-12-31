@@ -151,26 +151,6 @@ pub fn after_discovery_error(path: &Path, err: UmError) -> UmError {
     }
 }
 
-#[cfg(test)]
-mod discovered_path_tests {
-    use super::*;
-
-    #[test]
-    fn missing_during_multi_path_open_becomes_torn_but_other_codes_survive() {
-        let path = Path::new("gone.note");
-        let missing = after_discovery_error(
-            path,
-            UmError::new(ErrorCode::FileNotFound, "file not found"),
-        );
-        assert_eq!(missing.code, ErrorCode::ReadTorn);
-        assert_eq!(missing.details.unwrap()["cause"], "absent");
-
-        let invalid =
-            after_discovery_error(path, UmError::new(ErrorCode::NoteJsonInvalid, "bad JSON"));
-        assert_eq!(invalid.code, ErrorCode::NoteJsonInvalid);
-    }
-}
-
 /// One note ready for output: identity, revision, document, features.
 pub struct NoteView {
     pub note_id: Option<String>,
@@ -502,3 +482,23 @@ impl SourceReader {
 /// projection is the main producer of comment templates; this re-export
 /// keeps the CLI call sites unchanged.
 pub use insum_core::projection::escape_comment_value;
+
+#[cfg(test)]
+mod discovered_path_tests {
+    use super::*;
+
+    #[test]
+    fn missing_during_multi_path_open_becomes_torn_but_other_codes_survive() {
+        let path = Path::new("gone.note");
+        let missing = after_discovery_error(
+            path,
+            UmError::new(ErrorCode::FileNotFound, "file not found"),
+        );
+        assert_eq!(missing.code, ErrorCode::ReadTorn);
+        assert_eq!(missing.details.unwrap()["cause"], "absent");
+
+        let invalid =
+            after_discovery_error(path, UmError::new(ErrorCode::NoteJsonInvalid, "bad JSON"));
+        assert_eq!(invalid.code, ErrorCode::NoteJsonInvalid);
+    }
+}

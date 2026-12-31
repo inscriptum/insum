@@ -1,0 +1,847 @@
+{
+  "version": {
+    "command": [
+      "insum",
+      "--version"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "api_versions": [
+        1
+      ],
+      "cli_version": "0.1.1",
+      "um_versions": [
+        1
+      ]
+    }
+  },
+  "schema": {
+    "command": [
+      "insum",
+      "schema",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "schema": {
+        "hash_verified": true,
+        "id": "inscriptum",
+        "plugin_version": "0.25.0",
+        "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+        "schema_version": 2,
+        "source": "explicit",
+        "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+        "validation_capability": "partial",
+        "warnings": []
+      }
+    }
+  },
+  "schema_noteDoc": {
+    "command": [
+      "insum",
+      "schema",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+      "--type",
+      "noteDoc"
+    ],
+    "exit_code": 6,
+    "response": {
+      "api_version": 1,
+      "error": {
+        "code": "UNSUPPORTED_NODE_TYPE",
+        "message": "node type \"noteDoc\" is not in the applicable schema artifact",
+        "hint": "Run `insum schema` to see the artifact source, or pick a type from `available`.",
+        "details": {
+          "available": [
+            "attachment",
+            "blockquote",
+            "bulletList",
+            "hardBreak",
+            "heading",
+            "hljsCodeBlock",
+            "hljsCodeBlockRow",
+            "horizontalRule",
+            "image",
+            "listItem",
+            "mermaid",
+            "noteProperty",
+            "notePropertyName",
+            "notePropertyValue",
+            "noteTitle",
+            "orderedList",
+            "paragraph",
+            "table",
+            "tableCell",
+            "tableHeader",
+            "tableRow",
+            "taskItem",
+            "taskList",
+            "text",
+            "titleDoc",
+            "wikiLink"
+          ]
+        }
+      }
+    }
+  },
+  "schema_plainDoc": {
+    "command": [
+      "insum",
+      "schema",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+      "--type",
+      "plainDoc"
+    ],
+    "exit_code": 6,
+    "response": {
+      "api_version": 1,
+      "error": {
+        "code": "UNSUPPORTED_NODE_TYPE",
+        "message": "node type \"plainDoc\" is not in the applicable schema artifact",
+        "hint": "Run `insum schema` to see the artifact source, or pick a type from `available`.",
+        "details": {
+          "available": [
+            "attachment",
+            "blockquote",
+            "bulletList",
+            "hardBreak",
+            "heading",
+            "hljsCodeBlock",
+            "hljsCodeBlockRow",
+            "horizontalRule",
+            "image",
+            "listItem",
+            "mermaid",
+            "noteProperty",
+            "notePropertyName",
+            "notePropertyValue",
+            "noteTitle",
+            "orderedList",
+            "paragraph",
+            "table",
+            "tableCell",
+            "tableHeader",
+            "tableRow",
+            "taskItem",
+            "taskList",
+            "text",
+            "titleDoc",
+            "wikiLink"
+          ]
+        }
+      }
+    }
+  },
+  "before": {
+    "command": [
+      "insum",
+      "ls",
+      "<TEMP>/evidence.um",
+      "--with-rev"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "bytes": 5528,
+      "features": null,
+      "file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+      "format": "um",
+      "kind": "notebook",
+      "mtime": "2026-12-31T04:01:17Z",
+      "notes": [
+        {
+          "expanded": true,
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB5167555W1KBRQ3XP9QS2Z2",
+          "note_rev": "sha256:ebbe5a0cb798ad56e45b81e7c5e339360f5a40c7fab0ca9f3ed60c2ef20b4225",
+          "order": 0,
+          "path": "notes/01MB5167555W1KBRQ3XP9QS2Z2.json",
+          "schema": "title",
+          "schemaVersion": 2,
+          "title": "um-create"
+        },
+        {
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB5167557J11JE8BPNVQXDET",
+          "note_rev": "sha256:57f4adff2f0b3951d90da0cf4d82b0fc3bb87a79a63b6599779ce56b1833ed39",
+          "order": 1,
+          "path": "notes/01MB5167557J11JE8BPNVQXDET.json",
+          "schema": "plain",
+          "schemaVersion": 2,
+          "title": "Task"
+        },
+        {
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB516755R00ERJPBQFAMAVAV",
+          "note_rev": "sha256:2c703ac0acff97417ed4dd11c8c88b55967b018be9387fcd5ae58accd194bde0",
+          "order": 2,
+          "path": "notes/01MB516755R00ERJPBQFAMAVAV.json",
+          "schema": "plain",
+          "schemaVersion": 2,
+          "title": "Result"
+        }
+      ],
+      "parts": [],
+      "path": "<TEMP>/evidence.um",
+      "type": "notepad"
+    }
+  },
+  "sha256_before": "92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+  "dry_run": {
+    "command": [
+      "insum",
+      "page",
+      "add",
+      "<TEMP>/evidence.um",
+      "--input",
+      "<TEMP>/page.json",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+      "--dry-run"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "applied": false,
+      "dry_run": true,
+      "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+      "path": "<TEMP>/evidence.um",
+      "warnings": [],
+      "would_create_count": 2
+    }
+  },
+  "sha256_after_dry_run": "92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+  "commit": {
+    "command": [
+      "insum",
+      "page",
+      "add",
+      "<TEMP>/evidence.um",
+      "--input",
+      "<TEMP>/page.json",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "applied": true,
+      "created_ids": [
+        {
+          "id": "qoaikelf7w",
+          "pointer": "/content/0",
+          "type": "heading"
+        },
+        {
+          "id": "7youqzhu34",
+          "pointer": "/content/1",
+          "type": "paragraph"
+        }
+      ],
+      "dry_run": false,
+      "new_file_rev": "sha256:2fe7dd223569c6da194874b02d06558a62954298dfba9ecddbd8fbb0ad622d02",
+      "new_page_rev": "sha256:f41b5e39e8ee246704bf6c91b34c86849f902f9313a24602c63203863a52ed2b",
+      "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+      "page_id": "01MB544RCZPZXVF7P9V0KK50KC",
+      "path": "<TEMP>/evidence.um",
+      "warnings": []
+    }
+  },
+  "after": {
+    "command": [
+      "insum",
+      "ls",
+      "<TEMP>/evidence.um",
+      "--with-rev"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "bytes": 5823,
+      "features": null,
+      "file_rev": "sha256:2fe7dd223569c6da194874b02d06558a62954298dfba9ecddbd8fbb0ad622d02",
+      "format": "um",
+      "kind": "notebook",
+      "mtime": "2026-12-31T04:01:17Z",
+      "notes": [
+        {
+          "expanded": true,
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB5167555W1KBRQ3XP9QS2Z2",
+          "note_rev": "sha256:ebbe5a0cb798ad56e45b81e7c5e339360f5a40c7fab0ca9f3ed60c2ef20b4225",
+          "order": 0,
+          "path": "notes/01MB5167555W1KBRQ3XP9QS2Z2.json",
+          "schema": "title",
+          "schemaVersion": 2,
+          "title": "um-create"
+        },
+        {
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB5167557J11JE8BPNVQXDET",
+          "note_rev": "sha256:57f4adff2f0b3951d90da0cf4d82b0fc3bb87a79a63b6599779ce56b1833ed39",
+          "order": 1,
+          "path": "notes/01MB5167557J11JE8BPNVQXDET.json",
+          "schema": "plain",
+          "schemaVersion": 2,
+          "title": "Task"
+        },
+        {
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB516755R00ERJPBQFAMAVAV",
+          "note_rev": "sha256:2c703ac0acff97417ed4dd11c8c88b55967b018be9387fcd5ae58accd194bde0",
+          "order": 2,
+          "path": "notes/01MB516755R00ERJPBQFAMAVAV.json",
+          "schema": "plain",
+          "schemaVersion": 2,
+          "title": "Result"
+        },
+        {
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "id": "01MB544RCZPZXVF7P9V0KK50KC",
+          "note_rev": "sha256:f41b5e39e8ee246704bf6c91b34c86849f902f9313a24602c63203863a52ed2b",
+          "order": 3,
+          "path": "notes/01MB544RCZPZXVF7P9V0KK50KC.json",
+          "schema": "plain",
+          "title": "Conclusion"
+        }
+      ],
+      "parts": [],
+      "path": "<TEMP>/evidence.um",
+      "type": "notepad"
+    }
+  },
+  "read": {
+    "command": [
+      "insum",
+      "read",
+      "<TEMP>/evidence.um",
+      "--note",
+      "Conclusion",
+      "--format",
+      "json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "file_rev": "sha256:2fe7dd223569c6da194874b02d06558a62954298dfba9ecddbd8fbb0ad622d02",
+      "notes": [
+        {
+          "document": {
+            "content": [
+              {
+                "attrs": {
+                  "id": "qoaikelf7w",
+                  "level": 2
+                },
+                "content": [
+                  {
+                    "text": "Conclusion",
+                    "type": "text"
+                  }
+                ],
+                "type": "heading"
+              },
+              {
+                "attrs": {
+                  "id": "7youqzhu34"
+                },
+                "content": [
+                  {
+                    "text": "Диагностика 🌿",
+                    "type": "text"
+                  }
+                ],
+                "type": "paragraph"
+              }
+            ],
+            "type": "plainDoc"
+          },
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "note_id": "01MB544RCZPZXVF7P9V0KK50KC",
+          "note_rev": "sha256:f41b5e39e8ee246704bf6c91b34c86849f902f9313a24602c63203863a52ed2b",
+          "note_title": "Conclusion"
+        }
+      ],
+      "path": "<TEMP>/evidence.um"
+    }
+  },
+  "validate": {
+    "command": [
+      "insum",
+      "validate",
+      "<TEMP>/evidence.um",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "files": [
+        {
+          "errors": [],
+          "notes": [
+            {
+              "errors": [],
+              "id": "01MB5167555W1KBRQ3XP9QS2Z2",
+              "valid": true,
+              "warnings": [
+                {
+                  "code": "SCHEMA_FAMILY_UNCOVERED",
+                  "message": "document root has no leading noteTitle: the noteDoc content rule of this artifact covers the title family only (validation_limits), the content match of the root is not judged"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteSummary\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                }
+              ]
+            },
+            {
+              "errors": [],
+              "id": "01MB5167557J11JE8BPNVQXDET",
+              "valid": true,
+              "warnings": [
+                {
+                  "code": "SCHEMA_FAMILY_UNCOVERED",
+                  "message": "document root has no leading noteTitle: the noteDoc content rule of this artifact covers the title family only (validation_limits), the content match of the root is not judged"
+                }
+              ]
+            },
+            {
+              "errors": [],
+              "id": "01MB516755R00ERJPBQFAMAVAV",
+              "valid": true,
+              "warnings": [
+                {
+                  "code": "SCHEMA_FAMILY_UNCOVERED",
+                  "message": "document root has no leading noteTitle: the noteDoc content rule of this artifact covers the title family only (validation_limits), the content match of the root is not judged"
+                }
+              ]
+            },
+            {
+              "errors": [],
+              "id": "01MB544RCZPZXVF7P9V0KK50KC",
+              "valid": true,
+              "warnings": []
+            }
+          ],
+          "path": "<TEMP>/evidence.um",
+          "schema": {
+            "hash_verified": true,
+            "plugin_version": "0.25.0",
+            "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+            "schema_version": 2,
+            "source": "explicit",
+            "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+            "validation_capability": "partial"
+          },
+          "valid": true,
+          "validation_level": "schema",
+          "warnings": []
+        }
+      ],
+      "valid": true,
+      "validation_level": "schema"
+    }
+  },
+  "artifact_profile_roots": {
+    "note": "noteDoc",
+    "plain": "plainDoc",
+    "title": "titleDoc"
+  },
+  "input": {
+    "type": "plainDoc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Conclusion"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Диагностика 🌿"
+          }
+        ]
+      }
+    ]
+  },
+  "source_note": "Disposable copy of DEVELOPMENT/insum-cli/issues/um-create.um at file_rev sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7.",
+  "master_version": {
+    "command": [
+      "<SOURCE>/target/debug/insum",
+      "--version"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "api_versions": [
+        1
+      ],
+      "cli_version": "0.1.1",
+      "um_versions": [
+        1
+      ]
+    }
+  },
+  "master_schema_plainDoc": {
+    "command": [
+      "<SOURCE>/target/debug/insum",
+      "schema",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+      "--type",
+      "plainDoc"
+    ],
+    "exit_code": 6,
+    "response": {
+      "api_version": 1,
+      "error": {
+        "code": "UNSUPPORTED_NODE_TYPE",
+        "message": "node type \"plainDoc\" is not in the applicable schema artifact",
+        "hint": "Run `insum schema` to see the artifact source, or pick a type from `available`.",
+        "details": {
+          "available": [
+            "attachment",
+            "blockquote",
+            "bulletList",
+            "hardBreak",
+            "heading",
+            "hljsCodeBlock",
+            "hljsCodeBlockRow",
+            "horizontalRule",
+            "image",
+            "listItem",
+            "mermaid",
+            "noteProperty",
+            "notePropertyName",
+            "notePropertyValue",
+            "noteTitle",
+            "orderedList",
+            "paragraph",
+            "table",
+            "tableCell",
+            "tableHeader",
+            "tableRow",
+            "taskItem",
+            "taskList",
+            "text",
+            "titleDoc",
+            "wikiLink"
+          ]
+        }
+      }
+    }
+  },
+  "vault_auto_schema": {
+    "command": [
+      "insum",
+      "schema"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "schema": {
+        "hash_verified": true,
+        "id": "inscriptum",
+        "plugin_version": "0.25.0",
+        "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+        "schema_version": 2,
+        "source": "plugin-runtime",
+        "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+        "validation_capability": "partial",
+        "warnings": []
+      }
+    }
+  },
+  "validation_before": {
+    "command": [
+      "insum",
+      "validate",
+      "<TEMP>/legacy-evidence.um",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "files": [
+        {
+          "errors": [],
+          "notes": [
+            {
+              "errors": [],
+              "id": "01MB5167555W1KBRQ3XP9QS2Z2",
+              "valid": true,
+              "warnings": [
+                {
+                  "code": "SCHEMA_FAMILY_UNCOVERED",
+                  "message": "document root has no leading noteTitle: the noteDoc content rule of this artifact covers the title family only (validation_limits), the content match of the root is not judged"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteProperty\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                },
+                {
+                  "code": "SCHEMA_NODE_LEGACY",
+                  "message": "node type \"noteSummary\" is not declared in the applicable schema artifact but is a known legacy type (document version semantics are outside the artifact)"
+                }
+              ]
+            },
+            {
+              "errors": [],
+              "id": "01MB5167557J11JE8BPNVQXDET",
+              "valid": true,
+              "warnings": [
+                {
+                  "code": "SCHEMA_FAMILY_UNCOVERED",
+                  "message": "document root has no leading noteTitle: the noteDoc content rule of this artifact covers the title family only (validation_limits), the content match of the root is not judged"
+                }
+              ]
+            },
+            {
+              "errors": [],
+              "id": "01MB516755R00ERJPBQFAMAVAV",
+              "valid": true,
+              "warnings": [
+                {
+                  "code": "SCHEMA_FAMILY_UNCOVERED",
+                  "message": "document root has no leading noteTitle: the noteDoc content rule of this artifact covers the title family only (validation_limits), the content match of the root is not judged"
+                }
+              ]
+            }
+          ],
+          "path": "<TEMP>/legacy-evidence.um",
+          "schema": {
+            "hash_verified": true,
+            "plugin_version": "0.25.0",
+            "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+            "schema_version": 2,
+            "source": "explicit",
+            "source_path": "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+            "validation_capability": "partial"
+          },
+          "valid": true,
+          "validation_level": "schema",
+          "warnings": []
+        }
+      ],
+      "valid": true,
+      "validation_level": "schema"
+    }
+  },
+  "noteDoc_input": {
+    "type": "noteDoc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Conclusion"
+          }
+        ]
+      }
+    ]
+  },
+  "noteDoc_dry_run": {
+    "command": [
+      "insum",
+      "page",
+      "add",
+      "<TEMP>/legacy-evidence.um",
+      "--input",
+      "<TEMP>/legacy-input.json",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json",
+      "--dry-run"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "applied": false,
+      "dry_run": true,
+      "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+      "path": "<TEMP>/legacy-evidence.um",
+      "warnings": [],
+      "would_create_count": 1
+    }
+  },
+  "noteDoc_commit": {
+    "command": [
+      "insum",
+      "page",
+      "add",
+      "<TEMP>/legacy-evidence.um",
+      "--input",
+      "<TEMP>/legacy-input.json",
+      "--schema",
+      "<VAULT>/.obsidian/plugins/inscriptum/schema.json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "applied": true,
+      "created_ids": [
+        {
+          "id": "txkp9ip1zj",
+          "pointer": "/content/0",
+          "type": "paragraph"
+        }
+      ],
+      "dry_run": false,
+      "new_file_rev": "sha256:598571d4cd2a712ac906b27c9912a6b92cda3fa6d9f52d8bdfe81abf38bc2c3f",
+      "new_page_rev": "sha256:851583a2865f34afa06d295136367b4d489252a3aa0930f100e6e0e2becb9fd1",
+      "old_file_rev": "sha256:92ed96b0855db6e637cde6a0c6256aef1a268aa5a2eb67d55fb6f002b0ebefa7",
+      "page_id": "01MB54644FMXS9TSTJQC4VSPNH",
+      "path": "<TEMP>/legacy-evidence.um",
+      "warnings": []
+    }
+  },
+  "noteDoc_read": {
+    "command": [
+      "insum",
+      "read",
+      "<TEMP>/legacy-evidence.um",
+      "--note",
+      "Conclusion",
+      "--format",
+      "json"
+    ],
+    "exit_code": 0,
+    "response": {
+      "api_version": 1,
+      "file_rev": "sha256:598571d4cd2a712ac906b27c9912a6b92cda3fa6d9f52d8bdfe81abf38bc2c3f",
+      "notes": [
+        {
+          "document": {
+            "content": [
+              {
+                "attrs": {
+                  "id": "txkp9ip1zj"
+                },
+                "content": [
+                  {
+                    "text": "Conclusion",
+                    "type": "text"
+                  }
+                ],
+                "type": "paragraph"
+              }
+            ],
+            "type": "plainDoc"
+          },
+          "features": {
+            "block_ids": 1,
+            "schema": {
+              "id": "inscriptum",
+              "schema_hash": "sha256:12688d262f9819a4409f316aff4370044b936699a5777f46e9ae93ca3308c370",
+              "schema_version": 2
+            }
+          },
+          "note_id": "01MB54644FMXS9TSTJQC4VSPNH",
+          "note_rev": "sha256:851583a2865f34afa06d295136367b4d489252a3aa0930f100e6e0e2becb9fd1",
+          "note_title": "Conclusion"
+        }
+      ],
+      "path": "<TEMP>/legacy-evidence.um"
+    }
+  }
+}

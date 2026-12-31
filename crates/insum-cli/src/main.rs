@@ -44,6 +44,11 @@ struct Cli {
 
 #[derive(clap::Subcommand, Debug)]
 enum Command {
+    /// Install separately distributed components.
+    Install {
+        #[command(subcommand)]
+        action: InstallAction,
+    },
     /// Export a .um notebook.
     Export {
         #[command(subcommand)]
@@ -232,6 +237,23 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Create a new .um notebook.
+    Create {
+        /// Destination .um file, which must not already exist.
+        file: PathBuf,
+        /// Title of the notebook.
+        #[arg(long)]
+        title: String,
+        /// JSON object of title-page property names and string values.
+        #[arg(long, default_value = "{}")]
+        props: String,
+        /// Explicit plugin schema artifact.
+        #[arg(long)]
+        schema: Option<PathBuf>,
+        /// Validate without creating a file.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Manage pages in a .um container.
     Page {
         #[command(subcommand)]
@@ -312,6 +334,12 @@ enum Command {
 }
 
 #[derive(clap::Subcommand, Debug)]
+enum InstallAction {
+    /// Install a verified renderer kit; defaults to the version pinned by this CLI.
+    RenderKit { version: Option<String> },
+}
+
+#[derive(clap::Subcommand, Debug)]
 enum ExportAction {
     /// Export a .um notebook as a local HTML site.
     Html {
@@ -324,6 +352,26 @@ enum ExportAction {
 
 #[derive(clap::Subcommand, Debug)]
 enum PageAction {
+    /// Rename a plain page, preserving its page and block IDs.
+    Rename {
+        /// Existing .um container.
+        file: PathBuf,
+        /// Page ID or exact existing title.
+        #[arg(long)]
+        note: String,
+        /// New page title.
+        #[arg(long)]
+        title: String,
+        /// Full note revision from insum read or ls --with-rev.
+        #[arg(long)]
+        base_note_rev: String,
+        /// Explicit schema artifact.
+        #[arg(long)]
+        schema: Option<PathBuf>,
+        /// Validate without changing the container.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Append a plain page from ProseMirror JSON.
     Add {
         /// An existing .um container.
@@ -440,6 +488,9 @@ fn main() {
             write_stdout(&bytes);
             std::process::exit(0);
         }
+        Some(Command::Install {
+            action: InstallAction::RenderKit { version },
+        }) => commands::install_render_kit::run(version.as_deref()).map(Output::Json),
         Some(Command::Export {
             action: ExportAction::Html { file, output },
         }) => commands::export_html::run(file, output, &limits).map(Output::Json),
@@ -639,6 +690,36 @@ fn main() {
                 )),
             }
         }
+        Some(Command::Create {
+            file,
+            title,
+            props,
+            schema,
+            dry_run,
+        }) => {
+            insum_core::create::create_um(file, title, props, schema.as_deref(), *dry_run, &limits)
+                .map(Output::Json)
+        }
+        Some(Command::Page {
+            action:
+                PageAction::Rename {
+                    file,
+                    note,
+                    title,
+                    base_note_rev,
+                    schema,
+                    dry_run,
+                },
+        }) => insum_core::page_rename::rename(
+            file,
+            note,
+            title,
+            base_note_rev,
+            schema.as_deref(),
+            *dry_run,
+            &limits,
+        )
+        .map(Output::Json),
         Some(Command::Page {
             action:
                 PageAction::Add {
@@ -720,6 +801,7 @@ fn normalize_schema_args(
         "schema",
         "migrate-ids",
         "page",
+        "create",
         "apply",
         "history",
     ];
@@ -768,7 +850,7 @@ fn normalize_schema_args(
     let command = args[command_index].to_string_lossy().into_owned();
     let schema_supported = matches!(
         command.as_str(),
-        "schema" | "validate" | "migrate-ids" | "page" | "apply"
+        "schema" | "validate" | "migrate-ids" | "page" | "create" | "apply"
     );
     if !schema_supported || schema_args.is_empty() {
         return args;
@@ -779,12 +861,15 @@ fn normalize_schema_args(
             action_index += 1;
         }
     }
-    let insertion_index =
-        if command == "page" && args.get(action_index).is_some_and(|arg| arg == "add") {
-            action_index + 1
-        } else {
-            command_index + 1
-        };
+    let insertion_index = if command == "page"
+        && args
+            .get(action_index)
+            .is_some_and(|arg| arg == "add" || arg == "rename")
+    {
+        action_index + 1
+    } else {
+        command_index + 1
+    };
 
     let mut normalized = Vec::with_capacity(args.len());
     for (index, arg) in args.into_iter().enumerate() {

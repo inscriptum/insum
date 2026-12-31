@@ -16,13 +16,13 @@ until then this document is the reference for consumers (agents and scripts).
   named arguments are opened directly).
 - Untrusted input: ZIP entry names are validated (no absolute paths, `..`,
   backslashes, duplicates), sizes and totals are enforced on actual data.
-- An initially absent `.um` or `.note` argument returns `FILE_NOT_FOUND`
+- An initially absent `.um` or `.note` input argument returns `FILE_NOT_FOUND`
   (exit 3) with a path correction hint. If a file disappears after it was
   found, or its container bytes are empty or cut off, it returns `READ_TORN`
   (exit 4) with a retry hint for fail-fast commands. `search` reports a torn
   file discovered during traversal in `skipped` and can exit successfully.
   This distinction applies to file arguments
-  across commands, including `ls`, `tree`, `read`, `search`, `validate`,
+  across commands that read existing files (the destination of `create` is an exception), including `ls`, `tree`, `read`, `search`, `validate`,
   `apply`, `migrate-ids`, and `page add`. `history` reads git: a deleted file
   with committed history still returns that history; an absent path with no
   matching history returns `FILE_NOT_FOUND`.
@@ -44,6 +44,8 @@ until then this document is the reference for consumers (agents and scripts).
 | `insum history <file> [--note <id\|title>] [--limit n] [--format json\|annotated] [--max-bytes n]` | Change history of the file from git: revisions newest-first, each with a per-note structural diff against its parent |
 | `insum migrate-ids <file> [--note <id\|title>]... [--dry-run] [--schema <file>]` | Assign guaranteed block IDs and stamp the `features.block_ids` marker on existing pages |
 | `insum apply <file> --ops <file\|-> [--dry-run] [--if-match <prefix>] [--schema <file>]` | Addressed write of blocks by ID with a revision CAS — see the stage-D section below |
+| `insum create <file.um> --title <title> [--props <json>] [--dry-run] [--schema <file>]` | Create a new notebook with one title page and optional text properties; refuse existing destinations |
+| `insum page rename <file.um> --note <id\|title> --title <new-title> --base-note-rev <rev> [--dry-run] [--schema <file>]` | Rename an ordinary page and its manifest descriptor |
 | `insum page add <file.um> --input <file\|-> [--dry-run] [--schema <file>]` | Append a plain page from ProseMirror JSON and assign its block IDs |
 
 `query --where` is repeatable and splits each predicate at its first `=`.
@@ -530,6 +532,18 @@ If a concurrent writer changes the file, the command rebuilds from the
 latest revision and checks the title and schema again. Further changes
 after `UM_MAX_COMMIT_RETRIES` return `WRITE_CONFLICT`.
 
+## Renaming a page
+
+`insum page rename <file.um> --note <id|title> --title <new-title>
+--base-note-rev <full-sha256-revision> [--schema <file>] [--dry-run]`
+renames an ordinary page and its manifest descriptor atomically. Obtain the
+revision from `read`. The title must be nonempty and single-line, the existing
+title must match the manifest, and the new title must not collide with another
+page. A stale revision is rejected. The first title block must contain plain,
+unmarked text. Page and block IDs, remaining blocks, and unrelated ZIP entries
+are preserved. Direct `apply` edits that change the derived title are refused;
+use this command instead. Dry-run validates without writing.
+
 ## Note properties (`props`, read-only)
 
 `insum props <file>` reads the `noteProperty` rows of one page. Without
@@ -602,3 +616,17 @@ the default listing, which stays byte-identical without them.
   executes document content, or performs network access. The write commands
   (`migrate-ids`, `apply`) are covered by the stage-C and stage-D sections
   above.
+
+`insum create --props` accepts a JSON object mapping nonempty property names
+to string values. The object defaults to `{}`; duplicate names, non-string
+values and invalid JSON are rejected before a destination is written.
+
+## Installing the HTML renderer
+
+`insum install render-kit [version]` downloads and verifies the exact npm
+renderer kit, defaulting to the version and integrity pinned by the CLI.
+The installer requires compatible Node.js, validates the package and its
+contracts, and activates the verified kit atomically. HTML export uses that
+local kit without network access. Older renderer directories beside the
+executable remain usable when no kit is installed. See
+[renderer-kit.md](renderer-kit.md) for storage, trust and browser requirements.

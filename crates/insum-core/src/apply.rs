@@ -2486,6 +2486,14 @@ pub fn apply_um(
         limits,
     )?;
 
+    crate::page_rename::refuse_title_change(
+        &parsed.note.doc,
+        &plan.doc,
+        descriptor.schema.as_deref() == Some("plain")
+            || (descriptor.schema.is_none() && descriptor.order > 0),
+        descriptor.title.as_deref(),
+    )?;
+
     // plan == commit (R3COR-1): the lock sidecar is named after the target,
     // so a run that would take the lock refuses here with the error the
     // lock phase would produce
@@ -2608,6 +2616,13 @@ fn commit_um_locked(
                 addressable,
                 pm,
                 limits,
+            )?;
+            crate::page_rename::refuse_title_change(
+                &fresh.note.doc,
+                &rebuilt.doc,
+                fresh_descriptor.schema.as_deref() == Some("plain")
+                    || (fresh_descriptor.schema.is_none() && fresh_descriptor.order > 0),
+                fresh_descriptor.title.as_deref(),
             )?;
             owned = Some(rebuilt);
             file_rev_snapshot = file_rev_now;
